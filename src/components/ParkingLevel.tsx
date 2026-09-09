@@ -28,27 +28,7 @@ import {
   type PropObstacleKind,
 } from "../config/gameLevels";
 
-// --- 玩家车 footprint（用于「停进车位」矩形判定，与 GameCar 物理碰撞体近似即可）---
-// 小米 SU7 在 GameCar 中已改用凸包 MeshCollider；此处仍为原长方体底面投影，若要对齐真车轮廓需再算凸包在 XZ 上的外包矩形或改用多点检测
-const GAMECAR_COLLIDER_HALF_X = 1.17;
-const GAMECAR_COLLIDER_HALF_Y = 0.35;
-const GAMECAR_COLLIDER_HALF_Z = 0.5;
-const GAMECAR_COLLIDER_CENTER = new THREE.Vector3(0.15, 0.35, 0);
-
-/** 车身在地面投影的四个角（刚体局部坐标；取碰撞盒底面，与车位判定同一套几何） */
-const CAR_FOOTPRINT_LOCAL: THREE.Vector3[] = (() => {
-  const cx = GAMECAR_COLLIDER_CENTER.x;
-  const cz = GAMECAR_COLLIDER_CENTER.z;
-  const y = GAMECAR_COLLIDER_CENTER.y - GAMECAR_COLLIDER_HALF_Y;
-  const hx = GAMECAR_COLLIDER_HALF_X;
-  const hz = GAMECAR_COLLIDER_HALF_Z;
-  return [
-    new THREE.Vector3(cx - hx, y, cz - hz),
-    new THREE.Vector3(cx + hx, y, cz - hz),
-    new THREE.Vector3(cx + hx, y, cz + hz),
-    new THREE.Vector3(cx - hx, y, cz + hz),
-  ];
-})();
+import { getVehicleConfig } from "../config/vehicles";
 
 /** 浮点容差：角点在边界上也算在内 */
 const EPS = 1e-3;
@@ -119,6 +99,7 @@ const CAR_CONFIGS = [
 // --- Props ---
 // =================================================================
 interface ParkingLevelProps {
+  currentModel?: string;
   carRigidBodyRef: React.RefObject<any>;
   wheelSpeedRef: React.RefObject<number>;
   levelIndex: number; // 改为必填，用于回调
@@ -617,6 +598,7 @@ function ParkingGround() {
 // --- 主关卡组件 ---
 // =================================================================
 const ParkingLevel: React.FC<ParkingLevelProps> = ({
+  currentModel = "xiaomi su7-action3",
   carRigidBodyRef,
   wheelSpeedRef,
   levelIndex,
@@ -624,6 +606,17 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
   onParked,
   onInitTarget,
 }) => {
+  // 与当前车型的碰撞代理使用同一套底面尺寸。
+  const carFootprintLocal = useMemo(() => {
+    const { centerX: cx, halfLength: hx, halfWidth: hz } =
+      getVehicleConfig(currentModel).footprint;
+    return [
+      new THREE.Vector3(cx - hx, 0, -hz),
+      new THREE.Vector3(cx + hx, 0, -hz),
+      new THREE.Vector3(cx + hx, 0, hz),
+      new THREE.Vector3(cx - hx, 0, hz),
+    ];
+  }, [currentModel]);
   const levelConfig = GAME_LEVELS[Math.min(levelIndex, GAME_LEVELS.length - 1)];
   const boundaryWalls = useMemo(
     () => buildBoundaryWalls(levelConfig.boundary),
@@ -750,7 +743,7 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
     const corners = carCornersWorldRef.current;
     for (let i = 0; i < 4; i++) {
       corners[i]
-        .copy(CAR_FOOTPRINT_LOCAL[i])
+        .copy(carFootprintLocal[i])
         .applyQuaternion(carQuatRef.current)
         .add(carTransRef.current);
     }

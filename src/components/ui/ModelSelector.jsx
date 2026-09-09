@@ -1,45 +1,29 @@
-function ModelSelector(props) {
-  // 定义点击处理函数
-  function handleClick(event) {
-    // 获取点击元素的 data-model 属性
-    const clickedModel = event.currentTarget.getAttribute("data-model");
+import { VEHICLES } from "../../config/vehicles";
 
-    // 调用父组件传入的 setCurrentModel 函数
-    if (props.setCurrentModel) {
-      props.setCurrentModel(clickedModel);
-    }
-  }
-
-  // 用if判断设置激活状态的样式， react 会根据 props.currentModel 的值改变，自动刷新
-  let firstClass = "modelselect_s";
-  if (props.currentModel === "xiaomi su7-action3") {
-    firstClass = "modelselect_s active";
-  }
-
-  let secondClass = "modelselect_s";
-  if (props.currentModel === "su7U2") {
-    secondClass = "modelselect_s active";
-  }
-
+function ModelSelector({ currentModel, setCurrentModel, style }) {
   return (
-    <>
-      {/* <style>{styles}</style> */}
-      <ul className="modelselect_f" style={props.style}>
-        {/* 第一个模型选项 */}
+    <ul className="modelselect_f" style={style} aria-label="选择车型">
+      {VEHICLES.map((vehicle) => (
         <li
-          className={firstClass}
-          data-model="xiaomi su7-action3"
-          onClick={handleClick}
+          key={vehicle.id}
+          className={`modelselect_s${currentModel === vehicle.id ? " active" : ""}`}
         >
-          <div className="modelselect_su7"></div>
+          <button
+            type="button"
+            data-model={vehicle.id}
+            aria-label={`选择${vehicle.label}`}
+            title={vehicle.label}
+            onClick={() => setCurrentModel?.(vehicle.id)}
+          >
+            <div className={vehicle.selectorClass} aria-hidden="true">
+              {vehicle.id === "xiaomi-yu7" && (
+                <><span>XIAOMI</span><strong>YU7</strong></>
+              )}
+            </div>
+          </button>
         </li>
-
-        {/* 第二个模型选项 */}
-        <li className={secondClass} data-model="su7U2" onClick={handleClick}>
-          <div className="modelselect_su7U"></div>
-        </li>
-      </ul>
-    </>
+      ))}
+    </ul>
   );
 }
 

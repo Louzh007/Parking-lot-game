@@ -25,6 +25,8 @@ import ParticleWaveGround from "./background";
 import ShowroomGround from "./ShowroomGround";
 import { CloudMaterial } from "./CloudMaterial";
 import FlowLines from "./FlowLines";
+import { getVehicleConfig } from "../config/vehicles";
+import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
 
 // }
 const Car = ({
@@ -50,11 +52,11 @@ const Car = ({
   const interactiveNodes = useRef([]);
 
   // 1. 动态加载模型（根据currentModel）
-  const modelPath =
-    currentModel === "xiaomi su7-action3"
-      ? "./models/xiaomi su7-action3.glb"
-      : "./models/su7U2.glb"; // 根据选择的车型动态设置路径
-  const { scene, animations } = useGLTF(modelPath);
+  const vehicle = getVehicleConfig(currentModel);
+  const modelPath = vehicle.modelPath;
+  const { scene: loadedScene, animations } = useGLTF(modelPath);
+  const scene = useMemo(() => cloneVehicleScene(loadedScene), [loadedScene]);
+  useEffect(() => () => disposeVehicleScene(scene), [scene]);
 
   // 正确的状态监听
   const colorIndex = useApp((state) => state.colorIndex);
@@ -75,20 +77,7 @@ const Car = ({
     });
   }, []);
 
-  // 定义流光配置映射
-  const flowConfig = {
-    "xiaomi su7-action3": {
-      path: "./models/xiaomi su7_xiantiao.glb",
-      color: [0.2, 0.5, 1.0], // 蓝色
-    },
-    su7U2: {
-      path: "./models/xiaomi su7utrl_xiantiao.glb",
-      color: [1.0, 0.83, 0.34], // 金黄色
-    },
-  };
-
-  const currentFlow =
-    flowConfig[currentModel] || flowConfig["xiaomi su7-action3"]; //根据当前模型选择对应的流光配置，提供默认值
+  const currentFlow = vehicle.flow;
 
   const currentPaintColor = useMemo(() => {
     const targetColor = COLORS[colorIndex];
@@ -104,8 +93,8 @@ const Car = ({
   const MAX_WHEEL_SPEED = 0.79; // 最大转速
   const friction = 0.95; // 摩擦力（减速用）
   const TURN_ANGLE = 0.01; //设置轮胎旋转角度
-  const WHEEL_RADIUS = 0.175; //设置轮胎半径
-  const zhouju = 1.5; //轴距，前后轮中心点距离
+  const WHEEL_RADIUS = vehicle.wheelRadius;
+  const zhouju = vehicle.wheelbase;
   const MAX_TURN_ANGLE = 0.52; //轮胎最大转向角度
 
   //定义车身悬挂初始角度,悬架两个轴旋转，一个绕z轴也就是前后，一个是绕x轴也就是左右
@@ -152,6 +141,7 @@ const Car = ({
   // 鼠标悬停状态
   // 获取state 中悬浮 div 的全局状态和更新方法
   const { setTip } = useApp();
+  useEffect(() => () => setTip({ visible: false }), [setTip]);
 
   //添加动画相关引用
   const mixerRef = useRef(null);
@@ -222,8 +212,6 @@ const Car = ({
       action.clampWhenFinished = true;
       cheweiyiActionsRef.current = action;
       // console.log("车尾翼动画初始化成功:", cheweiyiClip.name);
-    } else {
-      console.warn("未找到车尾翼动画");
     }
 
     // 调试：打印所有可用的动画
@@ -448,11 +436,9 @@ const Car = ({
         backlightMaterialRef.current.emissiveIntensity = 0;
       }
 
-      if (keyPressed.w) {
-        dadengMaterialRef.current.emissiveIntensity = 100;
-      } else {
-        dadengMaterialRef.current.emissiveIntensity = 0;
-      }
+    }
+    if (dadengMaterialRef.current) {
+      dadengMaterialRef.current.emissiveIntensity = keyPressed.w ? 100 : 0;
     }
   }, [keyPressed.s, keyPressed.w]); // 监听刹车和前进状态
 
@@ -617,6 +603,7 @@ const Car = ({
 
   //开门函数
   function openDoor(action, doorType) {
+    if (!action) return;
     // 根据 doorType 判断是左门还是右门
     const isLeftDoor = doorType === "left";
     const isRightDoor = doorType === "right";
@@ -686,6 +673,7 @@ const Car = ({
 
   //关门函数
   function closeDoor(action, doorType) {
+    if (!action) return;
     // 和 openDoor 类似，设置 action 播放反向动画以关闭门
     if (doorType === "left") {
       action.timeScale = -2;
@@ -1057,6 +1045,8 @@ const Car = ({
         {/* 注入流光线条组件 */}
         <FlowLines
           modelPath={currentFlow.path}
+          scale={currentFlow.scale}
+          position={currentFlow.position}
           // wheelSpeed={wheelSpeedRef.current}
           // wheelSpeed={wheelSpeedRef}
           speedRef={wheelSpeedRef} // 传递整个 Ref 对象

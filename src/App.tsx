@@ -280,7 +280,7 @@ function App() {
             // 游戏模式
             <>
               <GameCar
-                key={`car-${resetKey}`} // 强制重置
+                key={`car-${currentModel}-${resetKey}`} // 强制重置
                 currentModel={currentModel}
                 keyPressed={keyPressed}
                 enableSpaceJump={isSpaceJumpEnabled}
@@ -295,6 +295,7 @@ function App() {
               {/* 副本里的车位、障碍物 */}
               <ParkingLevel
                 key={`level-${resetKey}`} // 强制重置
+                currentModel={currentModel}
                 carRigidBodyRef={gameCarRBRef}
                 wheelSpeedRef={wheelSpeedRef}
                 levelIndex={levelIndex}
@@ -307,6 +308,7 @@ function App() {
           ) : (
             // 展示模式
             <Car
+              key={currentModel}
               currentModel={currentModel}
               keyPressed={keyPressed}
               setIsLoading={setIsLoading}

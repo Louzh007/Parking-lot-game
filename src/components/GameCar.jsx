@@ -7,14 +7,13 @@ import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RigidBody, MeshCollider } from "@react-three/rapier";
+import { getVehicleConfig, VEHICLES } from "../config/vehicles";
+import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
 
 /** 设为 true 可线框查看凸包与车身是否对齐 */
 const DEBUG_CAR_HULL = false;
 /** 凸包缩放：可直接调这里（同时影响碰撞与可视化） */
 const HULL_SCALE = [1, 1, 1];
-
-const HULL_GLB_PATH_SU7 = "./models/su7 pengzhuangtibaobian.glb";
-const HULL_GLB_PATH_SU7U = "./models/su7U pengzhuangtibaobian.glb";
 
 const GameCar = ({
   currentModel = "xiaomi su7-action3",
@@ -95,17 +94,11 @@ const GameCar = ({
   }, []); // 仅挂载时执行一次
 
   // 动态加载模型
-  const modelPath =
-    currentModel === "xiaomi su7-action3"
-      ? "./models/xiaomi su7-action3.glb"
-      : "./models/su7U2.glb";
-  const { scene } = useGLTF(modelPath);
-  // 两个车型各自的低模凸包：用于 Rapier convex hull 碰撞代理
-  const { scene: hullRootSU7 } = useGLTF(HULL_GLB_PATH_SU7);
-  const { scene: hullRootSU7U } = useGLTF(HULL_GLB_PATH_SU7U);
-
-  const isXiaomiSu7 = currentModel === "xiaomi su7-action3";
-  const activeHullRoot = isXiaomiSu7 ? hullRootSU7 : hullRootSU7U;
+  const vehicle = getVehicleConfig(currentModel);
+  const { scene: loadedScene } = useGLTF(vehicle.modelPath);
+  const scene = useMemo(() => cloneVehicleScene(loadedScene), [loadedScene]);
+  useEffect(() => () => disposeVehicleScene(scene), [scene]);
+  const { scene: activeHullRoot } = useGLTF(vehicle.hullPath);
 
   const mergedHullGeometry = useMemo(() => {
     const geoms = [];
@@ -120,6 +113,7 @@ const GameCar = ({
     if (geoms.length === 0) return null;
     return mergeGeometries(geoms);
   }, [activeHullRoot]);
+  useEffect(() => () => mergedHullGeometry?.dispose(), [mergedHullGeometry]);
 
   const colorIndex = useApp((state) => state.colorIndex);
   const colorIndexRef = useRef(colorIndex);
@@ -144,8 +138,8 @@ const GameCar = ({
   const MAX_WHEEL_SPEED = 0.3;
   const friction = 0.95;
   const TURN_ANGLE = 0.01;
-  const WHEEL_RADIUS = 0.175;
-  const zhouju = 1.5;
+  const WHEEL_RADIUS = vehicle.wheelRadius;
+  const zhouju = vehicle.wheelbase;
   const MAX_TURN_ANGLE = 0.52;
   const JUMP_IMPULSE = 0.15;
   const AIR_JUMP_MULTIPLIER = 0.8;
@@ -262,11 +256,9 @@ const GameCar = ({
         backlightMaterialRef.current.emissive.set(1, 1, 1);
         backlightMaterialRef.current.emissiveIntensity = 0;
       }
-      if (keyPressed.w) {
-        dadengMaterialRef.current.emissiveIntensity = 100;
-      } else {
-        dadengMaterialRef.current.emissiveIntensity = 0;
-      }
+    }
+    if (dadengMaterialRef.current) {
+      dadengMaterialRef.current.emissiveIntensity = keyPressed.w ? 100 : 0;
     }
   }, [keyPressed.s, keyPressed.w]);
 
@@ -531,7 +523,7 @@ const GameCar = ({
       includeInvisible
       onCollisionEnter={handleCollision}
     >
-      {/* 碰撞：SU7 / SU7U 统一使用各自凸包 GLB。停车判定仍看 ParkingLevel 的矩形逻辑 */}
+      {/* 每个车型使用自己的低面数凸包，避免用展示网格计算物理碰撞。 */}
       <MeshCollider type="hull">
         <mesh
           geometry={mergedHullGeometry}
@@ -579,7 +571,6 @@ const GameCar = ({
   );
 };
 
-useGLTF.preload(HULL_GLB_PATH_SU7);
-useGLTF.preload(HULL_GLB_PATH_SU7U);
+VEHICLES.forEach((vehicle) => useGLTF.preload(vehicle.hullPath));
 
 export default GameCar;

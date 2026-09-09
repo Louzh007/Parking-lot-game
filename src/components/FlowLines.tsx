@@ -7,12 +7,16 @@ interface FlowLinesProps {
   modelPath: string;
   speedRef: React.MutableRefObject<number>;
   color: THREE.Color | [number, number, number];
+  scale?: number;
+  position?: [number, number, number];
 }
 
 const FlowLines: React.FC<FlowLinesProps> = ({
   modelPath,
   speedRef,
   color,
+  scale = 0.5,
+  position = [0.1, -0.68, 0],
 }) => {
   const { scene } = useGLTF(modelPath);
   const clonedScene = useMemo(() => scene.clone(), [scene]);
@@ -133,8 +137,8 @@ const FlowLines: React.FC<FlowLinesProps> = ({
     <primitive
       ref={groupRef}
       object={clonedScene}
-      scale={0.5}
-      position={[0.1, -0.68, 0]} // 根据你的 SU7 模型位置微调
+      scale={scale}
+      position={position}
     />
   );
 };
