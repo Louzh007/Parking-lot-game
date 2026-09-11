@@ -1,50 +1,7 @@
 import { create } from "zustand";
 import { Vector3 } from "three";
 
-export const COLORS = [
-  {
-    color: "#202020",
-    flake: "#6b6b6b",
-    perl: "#4c4c4c",
-    url: "./image/carbodycolor_black_u.png",
-  },
-  {
-    color: "#004225",
-    flake: "#199861",
-    perl: "#01632a",
-    url: "./image/carbodycolor_orange.png",
-  },
-  {
-    color: "#86004E",
-    flake: "#FF6BD7",
-    perl: "#86004E",
-    url: "./image/carbodycolor_red.png",
-  },
-  {
-    color: "#6C0086",
-    flake: "#edcfff",
-    perl: "#6C0086",
-    url: "./image/carbodycolor_purple.png",
-  },
-  {
-    color: "#ffffff",
-    flake: "#eeffff",
-    perl: "#eeffff",
-    url: "./image/carbodycolor_white.png",
-  },
-  {
-    color: "#116767",
-    flake: "#29BDBD",
-    perl: "#013455",
-    url: "./image/carbodycolor_green_u.png",
-  },
-  {
-    color: "#0298A6",
-    flake: "#39D4F7",
-    perl: "#00B9C9",
-    url: "./image/carbodycolor_canyon.png",
-  },
-];
+import { getVehicleConfig } from "../config/vehicles";
 
 // export const CAMERAS = ["Side", "Closeup", "Front", "Top", "Rear "];
 
@@ -66,7 +23,8 @@ interface TipState {
 }
 
 interface AppState {
-  colorIndex: number;
+  paintByVehicle: Record<string, string>;
+  setVehiclePaint: (modelId: string, paintId: string) => void;
   currentCamera: number;
   setCurrentCamera: (index: number) => void; // 新增
 
@@ -78,7 +36,14 @@ interface AppState {
 
 // useApp：全局状态管理（车漆颜色、相机视角）  create：创建一个 Zustand store
 export const useApp = create<AppState>((set) => ({
-  colorIndex: 0,
+  paintByVehicle: {},
+  setVehiclePaint: (modelId, paintId) => {
+    const vehicle = getVehicleConfig(modelId);
+    if (!vehicle.paints.some((paint) => paint.id === paintId)) return;
+    set((state) => ({
+      paintByVehicle: { ...state.paintByVehicle, [vehicle.id]: paintId },
+    }));
+  },
   currentCamera: 0,
   setCurrentCamera: (index) => set({ currentCamera: index }), // 实现 setter
 

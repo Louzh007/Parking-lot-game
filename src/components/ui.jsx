@@ -1,14 +1,16 @@
 import { useState } from "react";
 // import { FaShuffle } from "react-icons/fa6";
 import { FaVolumeHigh, FaVolumeXmark } from "react-icons/fa6";
-import { CAMERAS, COLORS, useApp } from "./state";
+import { CAMERAS, useApp } from "./state";
+
+import { VehiclePaintPicker } from "./ui/VehiclePaintPicker";
 
 export function UI({
+  currentModel = "xiaomi su7-action3",
   showCameraControls = true,
   musicMuted = false,
   onToggleMusicMuted,
 }) {
-  const colorIndex = useApp((state) => state.colorIndex);
   const currentCamera = useApp((state) => state.currentCamera);
 
   const [interfaceVisible, setInterfaceVisible] = useState(true);
@@ -160,39 +162,7 @@ export function UI({
             transition: "opacity 0.3s ease-in-out",
           }}
         >
-          {/* 数组的 map 方法回调函数的参数格式是 (element, index, array)，即：
-           第一个参数：当前遍历的元素（这里是 color 对象）
-           第二个参数：当前元素的索引（index）
-           第三个参数：原数组本身 */}
-          {COLORS.map(
-            (
-              color,
-              i,
-              // 遍历 COLORS 数组，每个元素生成一个 span
-            ) => (
-              <span
-                key={i}
-                style={{
-                  display: "inline-block",
-                  width: "1.2rem",
-                  aspectRatio: "1 / 1", // 设置宽高比为1:1
-                  // backgroundColor: color.color,
-                  background: `url(${color.url}) center/cover`, // 图片加载失败时显示原颜色
-                  // backgroundImage: `url(${color.url})`,
-                  borderRadius: "50%",
-                  marginRight: "0.6rem",
-                  outline:
-                    colorIndex === i
-                      ? "3px solid #ffffff"
-                      : "0px solid #ffffff5b",
-                  // outlineWidth: colorIndex === i ? "4px" : "1px",
-                  cursor: "pointer",
-                  pointerEvents: "all",
-                }}
-                onClick={() => useApp.setState({ colorIndex: i })}
-              />
-            ),
-          )}
+          <VehiclePaintPicker currentModel={currentModel} />
 
           <button
             type="button"
@@ -229,32 +199,6 @@ export function UI({
             )}
           </button>
 
-          {/* 下面是随机颜色的按钮 */}
-          {/* <span
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "1.5rem",
-              aspectRatio: "1 / 1",
-              backgroundColor: "#555",
-              borderRadius: "50%",
-              marginRight: "0.5rem",
-              outline: "2px solid #fff",
-              outlineWidth: colorIndex === -1 ? "5px" : "1px",
-              cursor: "pointer", // 允许点击
-              pointerEvents: "all", 
-            }}
-            onClick={() => useApp.setState({ colorIndex: -1 })}
-          >
-            <FaShuffle
-              size="0.8rem"
-              style={{
-                color: "#ffffffff",
-                pointerEvents: "none",
-              }}
-            />
-          </span> */}
         </div>
       </footer>
     </>

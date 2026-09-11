@@ -26,8 +26,8 @@ import {
   type WallConfig,
   type PropObstacleConfig,
   type PropObstacleKind,
+  type GameLevel,
 } from "../config/gameLevels";
-
 import { getVehicleConfig } from "../config/vehicles";
 
 /** 浮点容差：角点在边界上也算在内 */
@@ -107,6 +107,10 @@ interface ParkingLevelProps {
   onObstacleCollision: () => void; // ← 新增：告知 App 撞到障碍车了
   onParked: (levelIdx: number) => void; // ← 改为接收关卡索引
   onInitTarget: (id: string) => void; // ← 新增：告知 App 目标车位 ID
+  /** 自定义试玩时直接传入关卡；不写仍按 levelIndex 读取官方关卡 */
+  levelConfigOverride?: GameLevel;
+  /** 开启后只有停进绿色目标车位才算成功 */
+  targetOnly?: boolean;
 }
 
 // =================================================================
@@ -306,16 +310,19 @@ const ParkedCar = ({
 const Wall = ({
   position,
   args,
+  rotation = [0, 0, 0],
   onCollision,
 }: {
   position: [number, number, number];
   args: [number, number, number];
+  rotation?: [number, number, number];
   onCollision: () => void;
 }) => {
   return (
     <RigidBody
       type="dynamic" // 改为 dynamic，让其能与 kinematic 碰撞
       position={position}
+      rotation={rotation}
       onCollisionEnter={onCollision}
       friction={1}
       restitution={0.2}
@@ -605,6 +612,8 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
   onObstacleCollision,
   onParked,
   onInitTarget,
+  levelConfigOverride,
+  targetOnly = false,
 }) => {
   // 与当前车型的碰撞代理使用同一套底面尺寸。
   const carFootprintLocal = useMemo(() => {
@@ -617,7 +626,9 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
       new THREE.Vector3(cx - hx, 0, hz),
     ];
   }, [currentModel]);
-  const levelConfig = GAME_LEVELS[Math.min(levelIndex, GAME_LEVELS.length - 1)];
+  const levelConfig =
+    levelConfigOverride ??
+    GAME_LEVELS[Math.min(levelIndex, GAME_LEVELS.length - 1)];
   const boundaryWalls = useMemo(
     () => buildBoundaryWalls(levelConfig.boundary),
     [levelConfig.boundary],
@@ -748,8 +759,11 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
         .add(carTransRef.current);
     }
 
-    // 隐藏通关：遍历所有车位；顶开障碍车后停进原占位车位也算成功
-    for (const spot of parkingSpots) {
+    // 官方关卡保留原有隐藏通关；自定义关卡只检查唯一的绿色目标车位。
+    const candidateSpots = targetOnly
+      ? parkingSpots.filter((_, index) => targetEmptySpotIndices.has(index))
+      : parkingSpots;
+    for (const spot of candidateSpots) {
       if (!spot) continue;
       const sw = spot.spotWidth ?? levelConfig.spotWidth;
       const sd = spot.spotDepth ?? levelConfig.spotDepth ?? PARKING_SPOT_DEPTH;
@@ -810,6 +824,7 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
           key={`wall-${idx}`}
           position={wall.position}
           args={wall.args}
+          rotation={wall.rotation}
           onCollision={handleObstacleCollision}
         />
       ))}

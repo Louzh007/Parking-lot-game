@@ -265,111 +265,6 @@ button {
     opacity 0.3s ease-out;
 }
 
-.modelselect_f {
-  position: absolute;
-  top: 28px;
-  right: 220px;
-  z-index: 997;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.modelselect_s {
-  position: relative;
-  flex-shrink: 0;
-  width: 190px;
-  height: 56px;
-  display: block;
-}
-.modelselect_s.active {
-  display: none; /* 激活时隐藏 */
-}
-.modelselect_s button {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.modelselect_s button:focus-visible {
-  outline: 2px solid #bdffd9;
-  outline-offset: 3px;
-  border-radius: 8px;
-}
-.modelselect_yu7 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  color: #d9dfdd;
-  box-sizing: border-box;
-  border: 1px solid #6f8c78;
-  border-radius: 3px;
-  background: linear-gradient(120deg, #26352e, #4b6857);
-  transition: color 0.2s, filter 0.2s;
-}
-.modelselect_yu7 span {
-  font: 600 11px/1 sans-serif;
-  letter-spacing: 1.5px;
-}
-.modelselect_yu7 strong {
-  font: italic 700 32px/1 sans-serif;
-  letter-spacing: -1px;
-}
-.modelselect_s button:hover .modelselect_yu7 {
-  color: #caffda;
-  filter: drop-shadow(0 0 8px #80b89980);
-}
-.modelselect_s div {
-  width: 190px;
-  height: 56px;
-}
-.modelselect_su7 {
-  background: url(/image/su7_select_normal.png) no-repeat center;
-  background-size: contain; /* 关键修改：从 cover 改成 contain */
-}
-/* 创建伪元素承载悬停状态 */
-.modelselect_su7::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: url(/image/su7_select_hover.png) no-repeat center;
-  background-size: contain; /* 关键修改：从 cover 改成 contain */
-  opacity: 0; /* 默认完全透明 */
-  transition: opacity 0.5s ease-in-out; /* 添加过渡效果 */
-  z-index: 1;
-}
-/* 悬停时显示伪元素 */
-.modelselect_su7:hover::after {
-  opacity: 1; /* 完全不透明 */
-}
-.modelselect_su7U {
-  background: url(/image/su7U_select_normal.png) no-repeat center;
-  background-size: contain; /* 关键修改：从 cover 改成 contain */
-}
-/* 创建伪元素承载悬停状态 */
-.modelselect_su7U::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: url(/image/su7U_select_hover.png) no-repeat center;
-  background-size: contain; /* 关键修改：从 cover 改成 contain */
-  opacity: 0; /* 默认完全透明 */
-  transition: opacity 0.5s ease-in-out; /* 添加过渡效果 */
-  z-index: 1;
-}
-/* 悬停时显示伪元素 */
-.modelselect_su7U:hover::after {
-  opacity: 1; /* 完全不透明 */
-}
 .colorselect_f {
   position: absolute;
   top: 50%;
@@ -611,6 +506,36 @@ button {
 /* 如果你想让点击时有轻微按下效果 */
 .exit-button:active {
   transform: scale(0.98);
+}
+
+.custom-editor-button {
+  position: fixed;
+  top: 92px;
+  right: 42px;
+  z-index: 1500;
+  width: 162px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 1px solid rgba(255, 196, 144, 0.48);
+  border-radius: 4px;
+  color: rgba(255, 244, 235, 0.92);
+  background: rgba(25, 21, 19, 0.82);
+  box-shadow: inset 0 -10px 18px -14px rgba(255, 122, 31, 0.9);
+  backdrop-filter: blur(10px);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.custom-editor-button:hover {
+  color: #fff;
+  border-color: #ffad70;
+  background: rgba(52, 35, 26, 0.94);
 }
 
 /* ==================== ControlButtonsGame 样式 ==================== */

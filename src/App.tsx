@@ -26,6 +26,13 @@ import { GameHUD } from "./components/ui/GameHUD";
 import { GameStartIntro } from "./components/ui/GameStartIntro";
 import { GAME_LEVELS } from "./config/gameLevels";
 import { useMusicController } from "./audio/useMusicController";
+import LevelEditor from "./components/LevelEditor";
+import {
+  customMapToGameLevel,
+  type CustomMap,
+} from "./config/customLevels";
+import type { GameLevel } from "./config/gameLevels";
+import { FaPenRuler } from "react-icons/fa6";
 
 /**
  * 开发测试开关：设为 true 时，所有关卡从一开始就视为已解锁，
@@ -41,6 +48,13 @@ function App() {
   const [isGameMode, setIsGameMode] = useState(false); // 是否游戏模式（控制 Car 组件 vs GameCar 组件）
   const [gameIntroActive, setGameIntroActive] = useState(false);
   const [musicMuted, setMusicMuted] = useState(false);
+  const [isLevelEditorOpen, setIsLevelEditorOpen] = useState(false);
+  const [editorBackDestination, setEditorBackDestination] = useState<
+    "showroom" | "official-game"
+  >("showroom");
+  const [customLevelConfig, setCustomLevelConfig] = useState<GameLevel | null>(
+    null,
+  );
 
   const gameCarRBRef = useRef(null); // 游戏版车辆的刚体引用（传递给 ParkingLevel 组件）
 
@@ -108,10 +122,13 @@ function App() {
   const [resetKey, setResetKey] = useState(0); // 用于强制重置组件
   const gameEndedRef = useRef(false);
 
+  const currentLevelConfig = customLevelConfig ?? GAME_LEVELS[levelIndex];
+  const isCustomGame = customLevelConfig !== null;
+
   // 切换关卡或重置时
   const resetGame = useCallback(
     (idx = levelIndex) => {
-      const config = GAME_LEVELS[idx];
+      const config = customLevelConfig ?? GAME_LEVELS[idx];
       setWallet(config.wallet);
       setCollisionCount(0);
       setGameResult(null);
@@ -124,7 +141,7 @@ function App() {
       setHealth(100);
       setResetKey((prev) => prev + 1); // 增加 key 触发重新挂载
     },
-    [levelIndex],
+    [customLevelConfig, levelIndex],
   );
 
   useEffect(() => {
@@ -150,6 +167,10 @@ function App() {
 
   // 处理下一关
   const handleNextLevel = () => {
+    if (customLevelConfig) {
+      resetGame(levelIndex);
+      return;
+    }
     if (levelIndex < GAME_LEVELS.length - 1) {
       const nextIdx = levelIndex + 1;
       setMaxUnlockedLevelIndex((prev) => Math.max(prev, nextIdx));
@@ -192,7 +213,7 @@ function App() {
 
     if (isGameMode) {
       setCollisionCount((c) => c + 1);
-      const penalty = GAME_LEVELS[levelIndex].penaltyPerHit;
+      const penalty = currentLevelConfig.penaltyPerHit;
       setWallet((w) => {
         const next = Math.max(0, w - penalty);
         if (next <= 0 && !gameEndedRef.current) {
@@ -212,11 +233,13 @@ function App() {
         return;
 
       gameEndedRef.current = true;
-      const unlocked = Math.min(parkedLevelIdx + 1, GAME_LEVELS.length - 1);
-      setMaxUnlockedLevelIndex((prev) => Math.max(prev, unlocked));
+      if (!customLevelConfig) {
+        const unlocked = Math.min(parkedLevelIdx + 1, GAME_LEVELS.length - 1);
+        setMaxUnlockedLevelIndex((prev) => Math.max(prev, unlocked));
+      }
       setGameResult("win");
     },
-    [levelIndex, gameResult],
+    [customLevelConfig, levelIndex, gameResult],
   );
 
   const handleSelectLevel = useCallback(
@@ -225,14 +248,38 @@ function App() {
         0,
         Math.min(nextLevelIndex, maxUnlockedLevelIndex, GAME_LEVELS.length - 1),
       );
+      setCustomLevelConfig(null);
       setLevelIndex(safeIndex);
       resetGame(safeIndex);
     },
     [maxUnlockedLevelIndex, resetGame],
   );
 
-  const currentLevelConfig = GAME_LEVELS[levelIndex];
   const isSpaceJumpEnabled = Boolean(currentLevelConfig.enableSpaceJump);
+
+  const handleStartCustomMap = useCallback((map: CustomMap) => {
+    setCustomLevelConfig(customMapToGameLevel(map));
+    setEditorBackDestination("showroom");
+    setIsLevelEditorOpen(false);
+    setIsGameMode(true);
+    setGameIntroActive(true);
+  }, []);
+
+  const handleExitGame = useCallback(() => {
+    setIsGameMode(false);
+    if (customLevelConfig) {
+      setEditorBackDestination("showroom");
+      setIsLevelEditorOpen(true);
+    }
+  }, [customLevelConfig]);
+
+  const handleExitEditor = useCallback(() => {
+    setIsLevelEditorOpen(false);
+    if (editorBackDestination === "official-game") {
+      setCustomLevelConfig(null);
+      setIsGameMode(true);
+    }
+  }, [editorBackDestination]);
 
   // 2. 事件处理：更新WASD按键状态（传递给ControlButtons和Car组件）
   const handleKeyChange = useCallback((key: string, isPressed: boolean) => {
@@ -251,6 +298,18 @@ function App() {
     gameIntroActive,
     gameBgmSrc: currentLevelConfig.bgm,
   });
+
+  if (isLevelEditorOpen) {
+    return (
+      <LevelEditor
+        onBack={handleExitEditor}
+        onPlay={handleStartCustomMap}
+        backLabel={
+          editorBackDestination === "official-game" ? "返回游戏" : "返回展厅"
+        }
+      />
+    );
+  }
 
   return (
     <div
@@ -299,7 +358,9 @@ function App() {
                 carRigidBodyRef={gameCarRBRef}
                 wheelSpeedRef={wheelSpeedRef}
                 levelIndex={levelIndex}
-                onExitGame={() => setIsGameMode(false)}
+                levelConfigOverride={customLevelConfig ?? undefined}
+                targetOnly={isCustomGame}
+                onExitGame={handleExitGame}
                 onObstacleCollision={() => handleCollision(0)} // 障碍车碰撞由 ParkingLevel 触发，伤害由 App 统一处理
                 onParked={handleParked} // 修正：现在 handleParked 接收参数
                 onInitTarget={(id) => setTargetSpotId(id)}
@@ -330,7 +391,7 @@ function App() {
           <GameCamera
             key={`game-camera-${resetKey}`} // 重置关卡时重新对焦
             carRBRef={gameCarRBRef}
-            initialPos={GAME_LEVELS[levelIndex].initialPos}
+            initialPos={currentLevelConfig.initialPos}
           />
         ) : (
           <Camera
@@ -348,26 +409,27 @@ function App() {
       {isGameMode && (
         <GameHUD
           wallet={wallet}
-          maxWallet={GAME_LEVELS[levelIndex].wallet}
+          maxWallet={currentLevelConfig.wallet}
           collisionCount={collisionCount}
-          difficultyStars={GAME_LEVELS[levelIndex].difficultyStars}
-          winText={GAME_LEVELS[levelIndex].winText}
-          loseText={GAME_LEVELS[levelIndex].loseText}
-          winSubText={GAME_LEVELS[levelIndex].winSubText}
-          loseSubText={GAME_LEVELS[levelIndex].loseSubText}
-          timeLimitSec={GAME_LEVELS[levelIndex].timeLimitSec}
+          difficultyStars={currentLevelConfig.difficultyStars}
+          winText={currentLevelConfig.winText}
+          loseText={currentLevelConfig.loseText}
+          winSubText={currentLevelConfig.winSubText}
+          loseSubText={currentLevelConfig.loseSubText}
+          timeLimitSec={currentLevelConfig.timeLimitSec}
           targetSpotId={targetSpotId}
           remainingTime={remainingTime}
           currentLevelIndex={levelIndex}
           maxUnlockedLevelIndex={maxUnlockedLevelIndex}
-          currentLevel={levelIndex + 1}
-          totalLevels={GAME_LEVELS.length}
+          currentLevel={isCustomGame ? 1 : levelIndex + 1}
+          totalLevels={isCustomGame ? 1 : GAME_LEVELS.length}
           gameResult={gameResult}
           onRetry={() => resetGame()}
           onNextLevel={handleNextLevel}
-          onExit={() => setIsGameMode(false)}
+          onExit={handleExitGame}
           onSelectLevel={handleSelectLevel}
-          isLastLevel={levelIndex === GAME_LEVELS.length - 1}
+          isLastLevel={isCustomGame || levelIndex === GAME_LEVELS.length - 1}
+          isCustomLevel={isCustomGame}
         />
       )}
 
@@ -390,7 +452,7 @@ function App() {
       <ModelSelector
         currentModel={currentModel}
         setCurrentModel={setCurrentModel}
-        style={{ zIndex: 997 }}
+        isGameMode={isGameMode}
       />
       <ZhuanchangVideo currentModel={currentModel} />
       <SpeedMeter
@@ -400,6 +462,7 @@ function App() {
         style={{ zIndex: 1003 }}
       />
       <UI
+        currentModel={currentModel}
         showCameraControls={!isGameMode}
         musicMuted={musicMuted}
         onToggleMusicMuted={() => setMusicMuted((muted) => !muted)}
@@ -409,6 +472,7 @@ function App() {
         <div
           className="parking-button-wrapper"
           onClick={() => {
+            setCustomLevelConfig(null);
             setIsGameMode(true);
             setGameIntroActive(true);
           }}
@@ -419,14 +483,29 @@ function App() {
         </div>
       )}
 
+      {isGameMode && !isCustomGame && (
+        <button
+          type="button"
+          className="custom-editor-button"
+          onClick={() => {
+            setEditorBackDestination("official-game");
+            setIsGameMode(false);
+            setIsLevelEditorOpen(true);
+          }}
+        >
+          <FaPenRuler />
+          自定义地图
+        </button>
+      )}
+
       {/* 退出 UI */}
       {isGameMode && (
         <button
-          onClick={() => setIsGameMode(false)}
+          onClick={handleExitGame}
           className="exit-button"
-          aria-label="返回展厅"
+          aria-label={isCustomGame ? "返回编辑器" : "返回展厅"}
         >
-          返回展厅
+          {isCustomGame ? "返回编辑器" : "返回展厅"}
         </button>
       )}
 

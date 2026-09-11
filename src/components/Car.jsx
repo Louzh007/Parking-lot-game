@@ -17,7 +17,7 @@ import {
   Vector2,
   LoopOnce,
 } from "three";
-import { COLORS, useApp } from "./state";
+import { useApp } from "./state";
 import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial"; // 导入自定义材质
 import * as THREE from "three";
 import { CarShadow } from "./CarShadow"; //导入阴影组件
@@ -25,8 +25,9 @@ import ParticleWaveGround from "./background";
 import ShowroomGround from "./ShowroomGround";
 import { CloudMaterial } from "./CloudMaterial";
 import FlowLines from "./FlowLines";
-import { getVehicleConfig } from "../config/vehicles";
+import { getVehicleConfig, getVehiclePaint } from "../config/vehicles";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
+import { VEHICLE_INTERACTIONS, getVehicleInteraction, playVehicleInteraction } from "./vehicleDoors";
 
 // }
 const Car = ({
@@ -48,8 +49,6 @@ const Car = ({
 
   const { raycaster, camera } = useThree(); // 从 react-three-fiber 上下文获取 raycaster
   const [raycastEnabled, setRaycastEnabled] = useState(true); // 控制是否启用射线检测
-  // 提前收集可交互节点
-  const interactiveNodes = useRef([]);
 
   // 1. 动态加载模型（根据currentModel）
   const vehicle = getVehicleConfig(currentModel);
@@ -59,9 +58,9 @@ const Car = ({
   useEffect(() => () => disposeVehicleScene(scene), [scene]);
 
   // 正确的状态监听
-  const colorIndex = useApp((state) => state.colorIndex);
-  const colorIndexRef = useRef(colorIndex);
-  colorIndexRef.current = colorIndex;
+  const paint = useApp((state) => getVehiclePaint(vehicle.id, state.paintByVehicle[vehicle.id]));
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
 
   const applyPaintColor = useCallback((targetColor) => {
     if (carbodyMaterialsRef.current.length === 0 || !targetColor) return;
@@ -80,12 +79,12 @@ const Car = ({
   const currentFlow = vehicle.flow;
 
   const currentPaintColor = useMemo(() => {
-    const targetColor = COLORS[colorIndex];
+    const targetColor = paint;
     if (!targetColor) return currentFlow.color; // 兜底用模型默认色
 
     const c = new THREE.Color(targetColor.flake); // hex 转 THREE.Color
     return [c.r, c.g, c.b]; // 转成 [r, g, b] 数组传给 FlowLines
-  }, [colorIndex, currentFlow.color]);
+  }, [paint, currentFlow.color]);
 
   // 车辆状态管理
 
@@ -126,17 +125,9 @@ const Car = ({
   const zuoqianlunParent = useRef(null);
   const youqianlunParent = useRef(null);
 
-  // 定义左前门和右前门和尾翼
-  const zuoqianmen = useRef(null);
-  const youqianmen = useRef(null);
-  const cheweiyi = useRef(null);
-
-  // 定义车门开关状态
-  const [leftdoorOpen, setLeftdoorOpen] = useState(false);
-  const [rightdoorOpen, setRightdoorOpen] = useState(false);
-
-  // 尾翼状态管理
-  const [weiyiOpen, setWeiyiOpen] = useState(false);
+  const [openParts, setOpenParts] = useState({});
+  const openPartsRef = useRef({});
+  const weiyiOpen = openParts.cheweiyi ?? false;
 
   // 鼠标悬停状态
   // 获取state 中悬浮 div 的全局状态和更新方法
@@ -145,9 +136,7 @@ const Car = ({
 
   //添加动画相关引用
   const mixerRef = useRef(null);
-  const zuomenActionsRef = useRef(null);
-  const youmenActionsRef = useRef(null);
-  const cheweiyiActionsRef = useRef(null);
+  const partActionsRef = useRef({});
 
   const wheelRefs = {
     zuoqianlun: useRef(null), // 左前轮
@@ -165,67 +154,30 @@ const Car = ({
   const yingziMaterialRef = useRef(null);
 
   // 正确的状态监听
-  // const colorIndex = useApp((state) => state.colorIndex);
 
-  // ✅ 动画初始化
+  // Each door has its own action, including the rear doors.
   useEffect(() => {
-    if (!scene || !modelRef.current || !animations.length) return;
-
-    // 创建动画混合器
-    mixerRef.current = new AnimationMixer(scene);
-
-    const findAnimation = (name) => {
-      return animations.find((clip) => clip.name === name);
-    };
-
-    // 查找并初始化左车门动画
-    const leftDoorClip = findAnimation("zuoqianmen动作");
-
-    if (leftDoorClip) {
-      const action = mixerRef.current.clipAction(leftDoorClip);
-      action.setLoop(LoopOnce); // 只播放一次
-      action.clampWhenFinished = true; // 停在最后一帧
-      zuomenActionsRef.current = action;
-      // console.log("左门动画初始化成功:", leftDoorClip.name);
-    } else {
-      console.warn("未找到左门动画");
-    }
-
-    // 查找并初始化右车门动画
-    const rightDoorClip = findAnimation("youqianmen动作");
-
-    if (rightDoorClip) {
-      const action = mixerRef.current.clipAction(rightDoorClip);
-      action.setLoop(LoopOnce);
+    const mixer = new AnimationMixer(scene);
+    mixerRef.current = mixer;
+    partActionsRef.current = {};
+    openPartsRef.current = {};
+    setOpenParts({});
+    setTip({ visible: false });
+    for (const part of VEHICLE_INTERACTIONS) {
+      const clip = animations.find((entry) => entry.name === `${part.node}动作`);
+      if (!clip) continue;
+      const action = mixer.clipAction(clip);
+      action.setLoop(LoopOnce, 1);
       action.clampWhenFinished = true;
-      youmenActionsRef.current = action;
-      // console.log("右门动画初始化成功:", rightDoorClip.name);
-    } else {
-      console.warn("未找到右门动画");
+      partActionsRef.current[part.key] = action;
     }
-
-    // 查找 cheweiyi 动画
-    const cheweiyiClip = findAnimation("cheweiyi动作") || null;
-    if (cheweiyiClip) {
-      const action = mixerRef.current.clipAction(cheweiyiClip);
-      action.setLoop(LoopOnce);
-      action.clampWhenFinished = true;
-      cheweiyiActionsRef.current = action;
-      // console.log("车尾翼动画初始化成功:", cheweiyiClip.name);
-    }
-
-    // 调试：打印所有可用的动画
-    // console.log(
-    //   "所有动画clips:",
-    //   animations.map((clip) => clip.name)
-    // );
-
     return () => {
-      if (mixerRef.current) {
-        mixerRef.current.stopAllAction();
-      }
+      mixer.stopAllAction();
+      mixer.uncacheRoot(scene);
+      partActionsRef.current = {};
+      mixerRef.current = null;
     };
-  }, [scene, animations]);
+  }, [scene, animations, setTip]);
 
   // 加载模型
   // const { scene } = useGLTF("./models/xiaomi su7-action3.glb");
@@ -288,30 +240,6 @@ const Car = ({
         console.log(`找到车中心点节点: ${cheyuandian.current.name}`);
       }
 
-      // 找到可交互的mesh (关键：只收集mesh类型的节点,select只于模型下面的mesh网格交互)
-      // 精准识别可交互Mesh（左前门/右前门/尾翼）
-      // 捕获门节点
-      if (node.name === "zuoqianmen" || node.name.startsWith("zuoqianmen")) {
-        zuoqianmen.current = node;
-        // console.log(`找到左前门节点: ${node.name}`);
-      }
-      if (node.name === "youqianmen" || node.name.startsWith("youqianmen")) {
-        youqianmen.current = node;
-        // console.log(`找到右前门节点: ${node.name}`);
-      }
-      if (node.name === "cheweiyi" || node.name.startsWith("cheweiyi")) {
-        cheweiyi.current = node;
-        // console.log(`找到尾翼节点: ${node.name}`);
-      }
-      // 把与鼠标交互的模型部分添加到 interactiveNodes 数组中：
-      if (
-        node.name.includes("zuoqianmen") ||
-        node.name.includes("youqianmen") ||
-        node.name.includes("cheweiyi")
-      ) {
-        interactiveNodes.current.push(node);
-      }
-
       // 处理单个/多个材质的情况
       // 处理glb中是单个或多个材质的情况，统一转换成数组并过滤无效值
       let materials;
@@ -365,7 +293,7 @@ const Car = ({
         }
       });
     });
-    applyPaintColor(COLORS[colorIndexRef.current]);
+    applyPaintColor(paintRef.current);
     // console.log(`找到 ${carbodyMaterialsRef.current.length} 个车身材质`);
   }, [applyPaintColor, currentModel]); // 模型加载完成后执行, currentModel变化时重新执行
 
@@ -420,8 +348,8 @@ const Car = ({
   // 3.1监听颜色切换，更新车身材质（核心：与状态联动）
   // 优化材质更新逻辑
   useEffect(() => {
-    applyPaintColor(COLORS[colorIndex]);
-  }, [applyPaintColor, colorIndex]); // 仅在 colorIndex 变化时更新
+    applyPaintColor(paint);
+  }, [applyPaintColor, paint]); // 当前车型的车漆变化时更新
 
   //3.2 汽车车尾灯材质变化
   useEffect(() => {
@@ -442,280 +370,74 @@ const Car = ({
     }
   }, [keyPressed.s, keyPressed.w]); // 监听刹车和前进状态
 
-  // 4.鼠标和车门交互相关
-  // 4.1点击检测逻辑
-  const handleCarClick = useCallback(
-    (event) => {
-      if (!raycastEnabled || !modelRef.current || !camera) return;
+  const setPartOpen = useCallback((key, open) => {
+    const action = partActionsRef.current[key];
+    if (!action) return;
+    playVehicleInteraction(action, open);
+    openPartsRef.current = { ...openPartsRef.current, [key]: open };
+    setOpenParts(openPartsRef.current);
+    setTip({ visible: false });
+  }, [setTip]);
 
-      // 获取鼠标在canvas上的标准化坐标
-      const canvas = event.target;
-      if (!canvas.getBoundingClientRect) return;
+  // Use the closest visible surface, so a body panel cannot click a door behind it.
+  const pickInteraction = useCallback((event) => {
+    if (!raycastEnabled || !modelRef.current || !camera) return null;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const mouse = new Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(mouse, camera);
+    const hit = raycaster.intersectObject(modelRef.current, true)[0];
+    const part = hit ? getVehicleInteraction(hit.object) : null;
+    return part && partActionsRef.current[part.key] ? part : null;
+  }, [raycastEnabled, camera, raycaster]);
 
-      const rect = canvas.getBoundingClientRect();
-      const mouse = new Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
+  const handleCarClick = useCallback((event) => {
+    const part = pickInteraction(event);
+    if (part) setPartOpen(part.key, !openPartsRef.current[part.key]);
+  }, [pickInteraction, setPartOpen]);
 
-      // 设置射线
-      raycaster.setFromCamera(mouse, camera);
+  const handleMouseMove = useCallback((event) => {
+    const part = pickInteraction(event);
+    if (!part) {
+      setTip({ visible: false });
+      return;
+    }
+    const open = openPartsRef.current[part.key];
+    const prefix = part.key === "cheweiyi" ? "weiyi" : "door";
+    setTip({
+      visible: true,
+      type: `${prefix}${open ? "Close" : "Open"}`,
+      position: { x: event.clientX + 15, y: event.clientY + 15 },
+    });
+  }, [pickInteraction, setTip]);
 
-      // 摄像检测，目前只检测左前门，右前门，和尾翼
-      const intersects = raycaster.intersectObjects(
-        interactiveNodes.current,
-        false,
-      );
-
-      // console.log(`射线检测到 ${intersects.length} 个对象`);
-
-      if (intersects.length > 0) {
-        // 遍历所有相交对象，寻找门相关的节点
-        for (let i = 0; i < Math.min(intersects.length, 5); i++) {
-          const clickedObject = intersects[i].object;
-          let nodeName = clickedObject.name;
-
-          // 检查是否点击了门
-          if (nodeName) {
-            if (nodeName.includes("zuoqianmen")) {
-              console.log("点击了左前门");
-              openDoor(zuomenActionsRef.current, "left");
-              return;
-            } else if (nodeName.includes("youqianmen")) {
-              console.log("点击了右前门");
-              openDoor(youmenActionsRef.current, "right");
-              return;
-            } else if (nodeName.includes("cheweiyi")) {
-              console.log("点击了尾翼");
-              openDoor(cheweiyiActionsRef.current, "cheweiyi");
-              return;
-            }
-          }
-        }
-
-        // console.log("未识别到可交互的门部件");
-      }
-    },
-    [raycastEnabled, camera, raycaster],
-  );
-
-  // 4.1.2 鼠标悬停检测和提示显示逻辑
-  const handleMouseMove = useCallback(
-    (event) => {
-      if (!raycastEnabled || !modelRef.current || !camera) return;
-
-      // 获取鼠标在canvas上的标准化坐标
-      const canvas = event.target;
-      if (!canvas.getBoundingClientRect) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const mouse = new Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-
-      // 设置射线
-      raycaster.setFromCamera(mouse, camera);
-
-      // 检测相交对象
-      const intersects = raycaster.intersectObjects(
-        modelRef.current.children,
-        true,
-      );
-
-      if (intersects.length > 0) {
-        const nodeName = intersects[0].object.name;
-        const { clientX, clientY } = event;
-
-        // 根据悬停的部件和状态，更新提示框状态
-        if (nodeName.includes("zuoqianmen")) {
-          if (leftdoorOpen) {
-            // 左前门已打开 → 显示"关闭车门"
-            setTip({
-              visible: true,
-              type: "doorClose",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          } else {
-            // 左前门关闭 → 显示"打开车门"
-            setTip({
-              visible: true,
-              type: "doorOpen",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          }
-        } else if (nodeName.includes("youqianmen")) {
-          // 右前门逻辑（类似左前门）
-          if (rightdoorOpen) {
-            setTip({
-              visible: true,
-              type: "doorClose",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          } else {
-            setTip({
-              visible: true,
-              type: "doorOpen",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          }
-        } else if (nodeName.includes("cheweiyi")) {
-          // 尾翼逻辑
-          if (weiyiOpen) {
-            setTip({
-              visible: true,
-              type: "weiyiClose",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          } else {
-            setTip({
-              visible: true,
-              type: "weiyiOpen",
-              position: { x: clientX + 15, y: clientY + 15 },
-            });
-          }
-        } else {
-          // 未悬停在目标部件上 → 隐藏提示框
-          setTip({ visible: false });
-        }
-      } else {
-        // 无相交对象 → 隐藏提示框
-        setTip({ visible: false });
-      }
-    },
-    [raycastEnabled, camera, raycaster, leftdoorOpen, rightdoorOpen, weiyiOpen],
-  );
-
-  // 4.2 点击事件监听，click 和 mousemove的时候，触发点击检测函数
   useEffect(() => {
     const canvas = document.querySelector("canvas");
-    if (canvas) {
-      canvas.addEventListener("click", handleCarClick);
-      canvas.addEventListener("mousemove", handleMouseMove);
-      return () => {
-        canvas.removeEventListener("click", handleCarClick);
-        canvas.removeEventListener("mousemove", handleMouseMove);
-      };
-    }
-  }, [handleCarClick, handleMouseMove]);
+    if (!canvas) return;
+    const clearTip = () => setTip({ visible: false });
+    canvas.addEventListener("click", handleCarClick);
+    canvas.addEventListener("mousemove", handleMouseMove);
+    canvas.addEventListener("mouseleave", clearTip);
+    return () => {
+      canvas.removeEventListener("click", handleCarClick);
+      canvas.removeEventListener("mousemove", handleMouseMove);
+      canvas.removeEventListener("mouseleave", clearTip);
+    };
+  }, [handleCarClick, handleMouseMove, setTip]);
 
-  // 4.3开关门控制函数
-
-  //开门函数
-  function openDoor(action, doorType) {
-    if (!action) return;
-    // 根据 doorType 判断是左门还是右门
-    const isLeftDoor = doorType === "left";
-    const isRightDoor = doorType === "right";
-    const ischewei = doorType === "cheweiyi";
-
-    if (isLeftDoor) {
-      // 处理左前门动画
-      if (action.time === 0) {
-        action.timeScale = 1; //正向播放动画，速度为1
-        action.reset(); // 重置动画
-        action.play(); //手动播放动画
-        setLeftdoorOpen(true);
-      } else {
-        action.timeScale = -2;
-        action.paused = false;
-        setLeftdoorOpen(false);
-        //如果动画已经结束，重置后，从头开始倒放,getClip().duration动画的总时长（单位：秒）
-        if (action.time === action.getClip().duration) {
-          action.time = action.getClip().duration; // 关键：设置起点
-          action.play();
-        } else {
-          //如果动画未结束，从当前时间倒放
-          action.play();
-        }
-      }
-    }
-
-    if (isRightDoor) {
-      // 处理右前门动画
-      if (action.time === 0) {
-        action.timeScale = 1;
-        action.reset();
-        action.play();
-        setRightdoorOpen(true);
-      } else {
-        action.timeScale = -2;
-        action.paused = false;
-        setRightdoorOpen(false);
-        if (action.time === action.getClip().duration) {
-          action.time = action.getClip().duration;
-          action.play();
-        } else {
-          action.play();
-        }
-      }
-    }
-    if (ischewei) {
-      // 处理车尾门动画
-      if (action.time === 0) {
-        action.timeScale = 1;
-        action.reset();
-        action.play();
-        setWeiyiOpen(true);
-      } else {
-        action.timeScale = -2;
-        action.paused = false;
-        setWeiyiOpen(false);
-        if (action.time === action.getClip().duration) {
-          action.time = action.getClip().duration;
-          action.play();
-        } else {
-          action.play();
-        }
-      }
-    }
-  }
-
-  //关门函数
-  function closeDoor(action, doorType) {
-    if (!action) return;
-    // 和 openDoor 类似，设置 action 播放反向动画以关闭门
-    if (doorType === "left") {
-      action.timeScale = -2;
-      action.paused = false;
-      action.play();
-      setLeftdoorOpen(false); // 标记左门已关闭
-    }
-
-    if (doorType === "right") {
-      action.timeScale = -2;
-      action.paused = false;
-      action.play();
-      setRightdoorOpen(false); // 标记右门已关闭
-    }
-
-    if (doorType === "cheweiyi") {
-      action.timeScale = -2;
-      action.paused = false;
-      action.play();
-      setWeiyiOpen(false); // 标记车尾已关闭
-    }
-  }
-  // 4.4安全检测逻辑
   function zidongguanmen() {
     const wheelSpeed2 = wheelSpeedRef.current;
-    // 车速大于阈值时自动关门
     if (Math.abs(wheelSpeed2) > 0.01) {
-      if (leftdoorOpen) {
-        closeDoor(zuomenActionsRef.current, "left");
+      for (const part of VEHICLE_INTERACTIONS) {
+        if (part.key !== "cheweiyi" && openPartsRef.current[part.key]) {
+          setPartOpen(part.key, false);
+        }
       }
-      if (rightdoorOpen) {
-        closeDoor(youmenActionsRef.current, "right");
-      }
     }
-
-    // 尾翼自动控制逻辑
-    if (wheelSpeed2 > 0.35 && !weiyiOpen) {
-      openDoor(cheweiyiActionsRef.current, "cheweiyi");
-    }
-    if (wheelSpeed2 < 0.35 && weiyiOpen && !keyPressed.w) {
-      closeDoor(cheweiyiActionsRef.current, "cheweiyi");
-    }
+    if (wheelSpeed2 > 0.35 && !weiyiOpen) setPartOpen("cheweiyi", true);
+    if (wheelSpeed2 < 0.35 && weiyiOpen && !keyPressed.w) setPartOpen("cheweiyi", false);
   }
 
   // --- 处理车轮转速 ---
@@ -1040,22 +762,23 @@ const Car = ({
       {/* 车辆逻辑组 */}
       <group ref={carParent}>
         <CarShadow width={3.1} height={3.6} opacity={0.8} />
-        <ParticleWaveGround />
+        <ParticleWaveGround color={currentPaintColor} />
 
         {/* 注入流光线条组件 */}
         <FlowLines
           modelPath={currentFlow.path}
           scale={currentFlow.scale}
           position={currentFlow.position}
-          // wheelSpeed={wheelSpeedRef.current}
-          // wheelSpeed={wheelSpeedRef}
+          intensity={currentFlow.intensity}
+          glowWidth={currentFlow.glowWidth}
+          doubleSided={currentFlow.doubleSided}
           speedRef={wheelSpeedRef} // 传递整个 Ref 对象
           color={currentPaintColor}
         />
 
         {/* 云朵逻辑组 - */}
         <group ref={cloudGroupRef}>
-          <Clouds material={CloudMaterial}>
+          <Clouds material={CloudMaterial} texture="./image/cloud.png">
             <Cloud
               seed={42}
               position={[0, 0, -7]}

@@ -86,8 +86,8 @@ export default function LoadingScreen({ progress, style }) {
           id="loading_png"
           ref={loadingPngRef}
           style={{
-            width: 340,
-            height: 125,
+            width: 680,
+            height: 250,
             backgroundImage: "url(./image/sprite2.png)",
             backgroundRepeat: "no-repeat",
             position: "relative", // 确保left/top生效

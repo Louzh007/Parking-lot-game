@@ -2,12 +2,12 @@ import { useCallback, useRef, useState, useEffect, useMemo } from "react";
 import { useGLTF, Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { COLORS, useApp } from "./state";
+import { useApp } from "./state";
 import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RigidBody, MeshCollider } from "@react-three/rapier";
-import { getVehicleConfig, VEHICLES } from "../config/vehicles";
+import { getVehicleConfig, getVehiclePaint, VEHICLES } from "../config/vehicles";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
 
 /** 设为 true 可线框查看凸包与车身是否对齐 */
@@ -115,9 +115,9 @@ const GameCar = ({
   }, [activeHullRoot]);
   useEffect(() => () => mergedHullGeometry?.dispose(), [mergedHullGeometry]);
 
-  const colorIndex = useApp((state) => state.colorIndex);
-  const colorIndexRef = useRef(colorIndex);
-  colorIndexRef.current = colorIndex;
+  const paint = useApp((state) => getVehiclePaint(vehicle.id, state.paintByVehicle[vehicle.id]));
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
 
   const applyPaintColor = useCallback((targetColor) => {
     if (carbodyMaterialsRef.current.length === 0 || !targetColor) return;
@@ -236,13 +236,13 @@ const GameCar = ({
         visitMaterial(node.material, 0);
       }
     });
-    applyPaintColor(COLORS[colorIndexRef.current]);
+    applyPaintColor(paintRef.current);
   }, [applyPaintColor, currentModel]);
 
   // 颜色切换
   useEffect(() => {
-    applyPaintColor(COLORS[colorIndex]);
-  }, [applyPaintColor, colorIndex]);
+    applyPaintColor(paint);
+  }, [applyPaintColor, paint]);
 
   // 尾灯/大灯
   useEffect(() => {
