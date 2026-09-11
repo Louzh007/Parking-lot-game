@@ -33,6 +33,7 @@ interface GameHUDProps {
   /** 选择指定关卡（0-based） */
   onSelectLevel: (levelIndex: number) => void;
   isLastLevel: boolean;
+  isCustomLevel?: boolean;
 }
 
 // =================================================================
@@ -104,9 +105,10 @@ const GameResultUI = ({
   maxUnlockedLevelIndex,
   onRetry,
   onNextLevel,
-  // onExit,
+  onExit,
   onSelectLevel,
   isLastLevel,
+  isCustomLevel = false,
 }: {
   result: "win" | "lose";
   collisionCount: number;
@@ -125,6 +127,7 @@ const GameResultUI = ({
   onExit: () => void;
   onSelectLevel: (levelIndex: number) => void;
   isLastLevel: boolean;
+  isCustomLevel?: boolean;
 }) => {
   const isWin = result === "win";
   const [showLevelPicker, setShowLevelPicker] = React.useState(false);
@@ -430,7 +433,11 @@ const GameResultUI = ({
               <ImageChromeButton
                 idleUrl={`${POPUP_IMG}btn_select_level_idle.png`}
                 hoverUrl={`${POPUP_IMG}btn_select_level_hover.png`}
-                onClick={() => setShowLevelPicker((prev) => !prev)}
+                onClick={
+                  isCustomLevel
+                    ? onExit
+                    : () => setShowLevelPicker((prev) => !prev)
+                }
                 textColor="#e8e8e8"
               >
                 <img
@@ -438,7 +445,7 @@ const GameResultUI = ({
                   alt=""
                   style={{ width: 18, height: 18, objectFit: "contain" }}
                 />
-                选择关卡
+                {isCustomLevel ? "返回编辑" : "选择关卡"}
               </ImageChromeButton>
               <ImageChromeButton
                 idleUrl={`${POPUP_IMG}${isWin ? "win_btn_primary_idle.png" : "lose_btn_primary_idle.png"}`}
@@ -466,7 +473,7 @@ const GameResultUI = ({
             </div>
           </div>
         </div>
-        {showLevelPicker && (
+        {showLevelPicker && !isCustomLevel && (
           <LevelPickerRow
             totalLevels={totalLevels}
             currentLevelIndex={currentLevelIndex}
@@ -656,6 +663,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onExit,
   onSelectLevel,
   isLastLevel,
+  isCustomLevel = false,
 }) => {
   const pct = Math.max(0, wallet / maxWallet);
   const isTimeWarning = remainingTime <= 10;
@@ -729,7 +737,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               letterSpacing: 2,
             }}
           >
-            关卡
+            {isCustomLevel ? "自定义" : "关卡"}
           </span>
           <span style={{ fontSize: 20, fontWeight: 800, color: "#FFF8A5" }}>
             {currentLevel}{" "}
@@ -885,6 +893,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           onExit={onExit}
           onSelectLevel={onSelectLevel}
           isLastLevel={isLastLevel}
+          isCustomLevel={isCustomLevel}
         />
       )}
     </>

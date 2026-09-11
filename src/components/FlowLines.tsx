@@ -1,146 +1,111 @@
-import React, { useMemo, useEffect, useRef } from "react";
+import { useMemo, useEffect, useRef } from "react";
+import type { MutableRefObject } from "react";
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
 interface FlowLinesProps {
   modelPath: string;
-  speedRef: React.MutableRefObject<number>;
+  speedRef: MutableRefObject<number>;
   color: THREE.Color | [number, number, number];
   scale?: number;
   position?: [number, number, number];
+  intensity?: number;
+  glowWidth?: number;
+  doubleSided?: boolean;
 }
 
-const FlowLines: React.FC<FlowLinesProps> = ({
-  modelPath,
-  speedRef,
-  color,
-  scale = 0.5,
-  position = [0.1, -0.68, 0],
-}) => {
+export default function FlowLines({
+  modelPath, speedRef, color, scale = 0.5,
+  position = [0.1, -0.68, 0], intensity = 0.4,
+  glowWidth = 0.2, doubleSided = true,
+}: FlowLinesProps) {
   const { scene } = useGLTF(modelPath);
-  const clonedScene = useMemo(() => scene.clone(), [scene]);
-  const groupRef = useRef<THREE.Group>(null);
-
-  // 用于存储每个线条独立的材质，方便在 useFrame 中统一更新
+  const clonedScene = useMemo(() => {
+    const clone = scene.clone(true);
+    clone.visible = false;
+    return clone;
+  }, [scene]);
   const materialsRef = useRef<THREE.ShaderMaterial[]>([]);
+  const travelRef = useRef(0);
+  const visibilityRef = useRef(0);
+  const colorRef = useRef(new THREE.Color());
+  if (Array.isArray(color)) colorRef.current.setRGB(...color);
+  else colorRef.current.copy(color);
 
-  const colorRef = useRef(color);
   useEffect(() => {
-    colorRef.current = color;
-  }, [color]);
-
-  // 1. 初始化材质模板与独立实例
-  useMemo(() => {
-    // 每次模型改变时清空引用
-    materialsRef.current = [];
-
-    // 定义基础 Shader 模板
-    const baseMaterial = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uSpeed: { value: 0 },
-        uOffset: { value: 0 }, // 每个线条独有的偏移量
-        uColor: {
-          value: new THREE.Color(
-            ...(Array.isArray(color) ? color : [color.r, color.g, color.b]),
-          ),
+    const materials: THREE.ShaderMaterial[] = [];
+    travelRef.current = 0;
+    visibilityRef.current = 0;
+    clonedScene.visible = false;
+    clonedScene.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uTravel: { value: 0 },
+          uVisibility: { value: 0 },
+          // Stable spacing prevents streams restarting in unison on rerenders.
+          uOffset: { value: (materials.length * 0.61803398875) % 1 },
+          uIntensity: { value: intensity },
+          uGlowWidth: { value: glowWidth },
+          uColor: { value: colorRef.current.clone() },
         },
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
             vUv = uv;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform float uTime;
-        uniform float uSpeed;
-        uniform float uOffset;
-        uniform vec3 uColor;
-        varying vec2 vUv;
-
-        void main() {
-            // 核心修改：在时间基础上加上随机偏移量，并可以微调每个线条的速度随机性
-            // 这样不同线条的 fract 循环进度就不一样了
-            // 前进与后退使用相反方向的流动
-            float dir = uSpeed >= 0.0 ? 1.0 : -1.0;
-            float progress = fract(uOffset - (uTime * 0.9 * dir)); 
-            
-            float glowWidth = 0.2; 
-            float dist = abs(vUv.x - progress);
-            
-            float alpha = smoothstep(glowWidth, 0.0, dist);
-            
-            // 两头淡入淡出，增加流动的呼吸感
-            alpha *= sin(vUv.x * 3.14159);
-
-            float speedFactor = clamp(abs(uSpeed) * 3.0, 0.0, 1.0);
-            
-            // 增强流动感：增加一个亮度扰动
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uTravel;
+          uniform float uVisibility;
+          uniform float uOffset;
+          uniform float uIntensity;
+          uniform float uGlowWidth;
+          uniform vec3 uColor;
+          varying vec2 vUv;
+          void main() {
+            float progress = fract(uOffset - uTravel);
+            float alpha = 1.0 - smoothstep(0.0, uGlowWidth, abs(vUv.x - progress));
+            alpha *= sin(clamp(vUv.x, 0.0, 1.0) * 3.14159265);
             float sparkle = 1.0 + sin(uTime * 0.2 + uOffset * 10.0) * 0.5;
-            //光线的透明度设置
-            vec3 finalColor = uColor * alpha * 0.4 * sparkle; 
-
-            gl_FragColor = vec4(finalColor, alpha * speedFactor);
-        }
-      `,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    // 遍历模型，为每个 Mesh 创建独立材质副本
-    clonedScene.traverse((node) => {
-      if ((node as THREE.Mesh).isMesh) {
-        const mesh = node as THREE.Mesh;
-
-        // 克隆基础材质，使其成为独立实例
-        const individualMat = baseMaterial.clone();
-
-        // 赋予随机偏移量 (0.0 到 10.0 之间的随机数)
-        individualMat.uniforms.uOffset.value = Math.random() * 10.0;
-
-        // 如果想让有的线快有的线慢，甚至可以再加一个随机速度倍率
-        // individualMat.uniforms.uTimeScale = { value: 0.5 + Math.random() };
-
-        mesh.material = individualMat;
-        materialsRef.current.push(individualMat);
-      }
-    });
-  }, [clonedScene]);
-
-  // 2. 每一帧更新所有材质的 Uniform
-  useFrame((state) => {
-    if (!groupRef.current) return;
-
-    const currentSpeed = speedRef.current;
-    const isMoving = Math.abs(currentSpeed) > 0.05;
-
-    groupRef.current.visible = isMoving;
-
-    if (isMoving) {
-      const elapsedTime = state.clock.getElapsedTime();
-      const [r, g, b] = colorRef.current as [number, number, number];
-
-      // 批量更新材质，避免在 useFrame 里使用 traverse（性能更好）
-      materialsRef.current.forEach((mat) => {
-        mat.uniforms.uTime.value = elapsedTime;
-        mat.uniforms.uSpeed.value = currentSpeed;
-        mat.uniforms.uColor.value.setRGB(r, g, b); // 🔑 每帧同步颜色
+            gl_FragColor = vec4(uColor * alpha * uIntensity * sparkle, alpha * uVisibility);
+          }
+        `,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        side: doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+        depthWrite: false,
       });
+      node.material = material;
+      materials.push(material);
+    });
+    materialsRef.current = materials;
+    return () => {
+      // Geometry and original materials belong to the shared GLTF cache.
+      materials.forEach((material) => material.dispose());
+      materialsRef.current = [];
+    };
+  }, [clonedScene, intensity, glowWidth, doubleSided]);
+
+  useFrame((state, delta) => {
+    const speed = speedRef.current;
+    const targetVisibility = THREE.MathUtils.smoothstep(Math.abs(speed), 0.04, 0.16);
+    visibilityRef.current = THREE.MathUtils.damp(visibilityRef.current, targetVisibility, 8, delta);
+    clonedScene.visible = visibilityRef.current > 0.001;
+    // Integrate signed travel: reversing changes direction without jumping phase.
+    if (Math.abs(speed) > 0.04) travelRef.current += delta * 0.9 * Math.sign(speed);
+    if (!clonedScene.visible) return;
+    for (const material of materialsRef.current) {
+      material.uniforms.uTime.value = state.clock.elapsedTime;
+      material.uniforms.uTravel.value = travelRef.current;
+      material.uniforms.uVisibility.value = visibilityRef.current;
+      material.uniforms.uColor.value.copy(colorRef.current);
     }
   });
 
-  return (
-    <primitive
-      ref={groupRef}
-      object={clonedScene}
-      scale={scale}
-      position={position}
-    />
-  );
-};
-
-export default FlowLines;
+  return <primitive object={clonedScene} scale={scale} position={position} />;
+}

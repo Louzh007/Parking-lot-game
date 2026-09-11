@@ -18,6 +18,8 @@ export interface WallConfig {
   position: [number, number, number];
   /** 墙体盒子尺寸 [长, 高, 厚]，和 Three 里 box 一致 */
   args: [number, number, number];
+  /** 墙体欧拉角 [rx, ry, rz]；自定义地图用它支持斜向墙体 */
+  rotation?: [number, number, number];
 }
 
 export interface LevelBoundaryConfig {

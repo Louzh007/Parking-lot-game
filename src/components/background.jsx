@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useEffect } from "react";
+import { useRef, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 
@@ -7,6 +7,7 @@ function ParticleWaveGround({
   particleSpacing = 0.3, // 粒子间距
   waveSpeed = 0.25, // 波纹扩散速度
   waveKuandu = 0.5, // 波纹宽度半径
+  color = [0.3, 0.8, 1.0],
 }) {
   const particlesRef = useRef(null);
   const waveRef = useRef({
@@ -42,7 +43,9 @@ function ParticleWaveGround({
     const totalCount = countX * countZ;
 
     const positions = new Float32Array(totalCount * 3);
-    const colors = new Float32Array(totalCount * 3); // RGB
+    // Start dark; vertex colors carry only the wave's brightness.
+    // The material supplies the current paint tint without rebuilding the grid.
+    const colors = new Float32Array(totalCount * 3);
 
     let index = 0;
 
@@ -54,11 +57,6 @@ function ParticleWaveGround({
         positions[index * 3] = xPos;
         positions[index * 3 + 1] = 0;
         positions[index * 3 + 2] = zPos;
-
-        // 初始颜色设为透明（通过alpha通道控制）
-        colors[index * 3] = 0.3; // R
-        colors[index * 3 + 1] = 0.8; // G
-        colors[index * 3 + 2] = 1.0; // B
 
         index++;
       }
@@ -127,11 +125,8 @@ function ParticleWaveGround({
       // 通过颜色的alpha通道控制透明度（使用RGBA）
       // 如果不在波纹中，设置为完全透明
 
-      const baseR = 0.3 * alpha * juli; // 颜色乘以透明度
-      const baseG = 0.8 * alpha * juli;
-      const baseB = 1.0 * alpha * juli;
-
-      colorAttribute.setXYZ(i, baseR, baseG, baseB);
+      const strength = alpha * juli;
+      colorAttribute.setXYZ(i, strength, strength, strength);
     }
 
     colorAttribute.needsUpdate = true;
@@ -154,6 +149,7 @@ function ParticleWaveGround({
         />
       </bufferGeometry>
       <pointsMaterial
+        color={color}
         map={texture}
         size={3}
         alphaTest={0.1}

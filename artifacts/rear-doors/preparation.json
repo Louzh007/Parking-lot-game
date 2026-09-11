@@ -1,0 +1,51 @@
+{
+  "xiaomi-yu7.glb": {
+    "body_faces_before": 253449,
+    "rear_sources": {
+      "carPaint_9": 4940,
+      "carPaint_13": 4942,
+      "carPlastic_BrilliantBlack_1_6": 1745,
+      "carGlass_back_2_Side_1": 2956,
+      "carPlastic_BrilliantBlack_1_6_3_": 1745,
+      "carInternal_DoorBack": 6333,
+      "carGlass_back_2_Side_1_1_": 3164,
+      "carWindowTrim_3": 443,
+      "carWindowTrim_3_1_": 443,
+      "carInternal_DoorBack_1_": 6335
+    },
+    "doors": {
+      "zuohoumen": 16417,
+      "youhoumen": 16629
+    }
+  },
+  "xiaomi su7-action3.glb": {
+    "geometry_and_textures_binary_unchanged": true,
+    "hinges_local": {
+      "zuohoumen": [
+        -0.19957801699638367,
+        0.4743417203426361,
+        -0.9263158440589905
+      ],
+      "youhoumen": [
+        -0.19957801699638367,
+        0.4743417203426361,
+        0.9263158440589905
+      ]
+    }
+  },
+  "su7U2.glb": {
+    "geometry_and_textures_binary_unchanged": true,
+    "hinges_local": {
+      "zuohoumen": [
+        -0.2031063288450241,
+        0.5053459405899048,
+        -0.9259999990463257
+      ],
+      "youhoumen": [
+        -0.2031063288450241,
+        0.5053459405899048,
+        0.9259999990463257
+      ]
+    }
+  }
+}

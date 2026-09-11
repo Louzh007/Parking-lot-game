@@ -1,0 +1,37 @@
+{
+  "streams": [
+    {
+      "name": "roof_0",
+      "minimum_surface_clearance": 0.09121672704497918
+    },
+    {
+      "name": "roof_1",
+      "minimum_surface_clearance": 0.08801955068105827
+    },
+    {
+      "name": "roof_2",
+      "minimum_surface_clearance": 0.08823243051895002
+    },
+    {
+      "name": "roof_3",
+      "minimum_surface_clearance": 0.08801727532097003
+    },
+    {
+      "name": "roof_4",
+      "minimum_surface_clearance": 0.09125363957194754
+    },
+    {
+      "name": "side_-1",
+      "minimum_surface_clearance": 0.10122089555195368
+    },
+    {
+      "name": "side_1",
+      "minimum_surface_clearance": 0.10122076687125758
+    }
+  ],
+  "length": 6.45,
+  "tube_radius": 0.006,
+  "vertices": 14392,
+  "triangles": 28672,
+  "uv_direction": "rear=0, front=1"
+}

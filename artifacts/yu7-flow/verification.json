@@ -1,0 +1,35 @@
+{
+  "model": "xiaomi-yu7-flow.glb",
+  "streams": 7,
+  "uv_direction_rear_zero_front_one": true,
+  "extends_beyond_body_front_and_rear": true,
+  "forward_travel_increases": true,
+  "reverse_travel_decreases": true,
+  "stopped_flow_hidden_after_fade": true,
+  "runtime_color_update": [
+    0.12,
+    0.42,
+    1
+  ],
+  "depth_write_disabled": true,
+  "showroom_acceleration_triggers_flow": true,
+  "showroom_console_errors": 0,
+  "validation_page": "/tests/yu7-flow.html",
+  "su7_reference_tuning": {
+    "intensity_before": 8,
+    "intensity_after": 0.4,
+    "su7_intensity": 0.4,
+    "glow_width": 0.1,
+    "su7_glow_width": 0.2,
+    "yu7_measured_pulse_span": [
+      1.2598,
+      1.2622
+    ],
+    "su7_measured_pulse_span": [
+      1.2191,
+      1.388
+    ],
+    "tube_backface_blending": false,
+    "browser_uniforms_verified": true
+  }
+}

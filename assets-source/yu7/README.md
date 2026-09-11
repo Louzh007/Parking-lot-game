@@ -39,3 +39,15 @@ glTF 车头朝 +X，+Y 向上，车长 2.4 游戏单位。尺寸约为 X 2.400 �
 运行 `npm run dev -- --host 127.0.0.1` 后访问 `/tests/yu7-runtime.html`，执行生产 `GameCar` 的真实 Three.js / Rapier 浏览器检查：模型接口、尺寸、纹理、前门动画、缓存隔离、前进/倒车、转向、轮胎与卡钳、障碍碰撞，共 12 项。
 
 三个 GLB 的格式验证结果在 `artifacts/yu7/`，均为 0 errors / 0 warnings。Draco 网格也已通过实际浏览器解码显示。执行 `npx tsc -b --pretty false --noEmit` 检查类型；使用 `npm run build -- --outDir /tmp/parking-lot-yu7-build` 验证构建，避免覆盖项目现有 dist。
+
+## 2026-09-11：四门与流光更新
+
+最新可编辑工程为 `../rear-doors/xiaomi-yu7-four-doors-flow.blend`，包含修复后的车身、Ultra 胎面、四扇独立车门和新的七条风洞流线。车身 GLB 为 `public/models/xiaomi-yu7.glb`，流光 GLB 为 `public/models/xiaomi-yu7-flow.glb`（约 48 KB）。
+
+流线沿用 SU7 的布局：中央线 + 两对车顶线 + 一对侧面线。长度 6.45 游戏单位，按 YU7 关闭状态的车身表面生成外包络，距表面至少约 0.088 单位，给车身俯仰留出余量。细管网格从两侧都可见；UV 为车尾 0、车头 1，使前进时光从车头流向车尾。
+
+用 `scripts/prepare-yu7-flow.py` 重新生成流光候选文件和 Blender 工程，再将验证通过的 `artifacts/yu7-flow/xiaomi-yu7-flow.glb` 复制到 `public/models`。旧流光备份在 `artifacts/yu7-flow/flow-before.glb`。不要用旧 `export-yu7.py` 重建流线，它会生成早期的六条贴面短线。
+
+`FlowLines.tsx` 控制速度触发、停车淡出、倒车反向和换色，并在卸载时释放自建材质。YU7 亮度在 `src/config/vehicles.ts` 的 `flow.intensity` 设置，当前为 0.4，与 SU7 一致。YU7 的 `flow.glowWidth` 为 0.1，对齐 SU7 在车身中段约 1.3 单位的光斑长度；`flow.doubleSided` 为 false，避免闭合细管背面重复叠光。效果仅接入现有展厅行驶模式。
+
+验证页 `/tests/yu7-flow.html` 使用生产 FlowLines 组件，提供前进、倒车、停止和换色控制；报告见 `artifacts/yu7-flow/verification.json`。
