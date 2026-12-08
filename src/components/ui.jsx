@@ -10,6 +10,7 @@ export function UI({
   showCameraControls = true,
   musicMuted = false,
   onToggleMusicMuted,
+  isGameMode = false,
 }) {
   const currentCamera = useApp((state) => state.currentCamera);
 
@@ -117,6 +118,7 @@ export function UI({
         </div>
       </div>
 
+      {!isGameMode && (
       <footer
         style={{
           position: "absolute",
@@ -201,6 +203,7 @@ export function UI({
 
         </div>
       </footer>
+      )}
     </>
   );
 }

@@ -1,0 +1,92 @@
+.game-toolbar {
+  position: fixed;
+  top: var(--game-hud-top, 43px);
+  right: clamp(24px, 3.75vw, 72px);
+  z-index: 1700;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fff;
+  font-family: "PingFang SC", "Segoe UI", sans-serif;
+}
+.game-toolbar-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 39px;
+  padding: 8px 20px 8px 12px;
+  border: 1px solid #fff;
+  border-radius: 6px;
+  background: rgba(29, 24, 21, .8);
+  color: inherit;
+  font: 500 clamp(14px, .886vw, 17px)/21px "PingFang SC", "Segoe UI", sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s;
+}
+.game-toolbar-button > span { letter-spacing: 4px; }
+.game-toolbar-button--custom > span { letter-spacing: 0; }
+.game-toolbar-button--camera { padding-right: 12px; }
+.game-toolbar-button--camera > span { letter-spacing: 0; }
+.game-toolbar-button--camera > svg { width: 20px; height: 20px; flex-shrink: 0; }
+.game-toolbar-button--camera > kbd { min-width: 16px; padding: 0 2px; border: 1px solid #ffffff4d; border-radius: 3px; color: #ffffffb3; font: 11px/17px "Segoe UI", sans-serif; text-align: center; }
+.game-toolbar-button--camera[aria-pressed="true"] { border-color: #ffd18c; color: #ffdcaa; background: rgba(65, 49, 30, .9); }
+.game-toolbar-button img { width: 20px; height: 20px; flex-shrink: 0; }
+.game-toolbar-button:hover, .game-toolbar-button[aria-expanded="true"] { background: rgba(65, 55, 45, .9); }
+.game-toolbar button:focus-visible { outline: 2px solid #ffd18c; outline-offset: 3px; }
+.game-toolbar-settings { position: relative; }
+.game-settings-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  box-sizing: border-box;
+  width: 216px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - var(--game-hud-top, 43px) - 65px);
+  overflow-y: auto;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  border: 1px solid #fff;
+  border-radius: 6px;
+  background: rgba(29, 24, 21, .8);
+}
+.game-settings-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.game-settings-section h2 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; font-weight: 500; line-height: 18px; }
+.game-settings-section h2 img { width: 18px; height: 18px; }
+.game-settings-models { display: flex; flex-direction: column; gap: 12px; padding: 0; margin: 0; list-style: none; }
+.game-settings-models button { position: relative; display: block; width: 100%; border-radius: 3px; cursor: pointer; }
+.game-settings-models button:hover { outline: 1px solid #ffd18c; outline-offset: 2px; }
+.game-settings-models img { display: block; width: 100%; aspect-ratio: 19 / 6; object-fit: cover; border-radius: 3px; }
+.game-settings-models .game-settings-model-hover { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+.game-settings-models button:is(:hover, :focus-visible) .game-settings-model-hover { opacity: 1; }
+.game-settings-model-hover--text { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border: 1px solid #8ca897; border-radius: 3px; background: linear-gradient(110deg, #597364, #17231c 78%); color: #fff; }
+.game-settings-model-hover--text strong { font-size: 16px; font-weight: 600; letter-spacing: 1px; }
+.game-settings-model-hover--text > span { font-size: 11px; letter-spacing: 2px; }
+.vehicle-paint-picker--compact .vehicle-paint-options { justify-content: space-between; gap: 0; flex-wrap: wrap; margin: -4px 0; }
+.vehicle-paint-picker--compact .vehicle-paint-option { width: 24px; height: 24px; padding: 4px; }
+.vehicle-paint-picker--compact .vehicle-paint-option span { width: 16px; height: 16px; }
+.vehicle-paint-picker--compact .vehicle-paint-option[aria-pressed="true"] span { outline-width: 1px; outline-offset: 2px; }
+.vehicle-paint-picker--compact .vehicle-paint-label { width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1050px) {
+  .game-settings-panel {
+    top: calc(100% + 63px);
+    max-height: calc(100dvh - var(--game-hud-top, 43px) - 118px);
+  }
+}
+@media (max-width: 700px) {
+  .game-toolbar { right: 16px; gap: 6px; }
+  .game-toolbar-button { height: 36px; padding: 6px 8px; gap: 4px; font-size: 12px; }
+  .game-toolbar-button > span { letter-spacing: 0; }
+  .game-toolbar-button img { width: 16px; height: 16px; }
+  .game-toolbar-button--camera > svg { width: 18px; height: 18px; }
+  .game-toolbar-button--camera > span, .game-toolbar-button--camera > kbd { display: none; }
+}
+@media (max-width: 420px) {
+  .game-toolbar-button { padding: 6px; gap: 3px; }
+  .game-toolbar { gap: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .game-toolbar-button, .game-settings-models .game-settings-model-hover { transition: none; } }

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaArrowLeft,
+  FaBezierCurve,
+  FaArrowsUpDown,
   FaCopy,
   FaExpand,
   FaFloppyDisk,
@@ -20,8 +22,12 @@ import {
   DEFAULT_CUSTOM_SPOT_DEPTH,
   DEFAULT_CUSTOM_SPOT_WIDTH,
   cloneCustomMap,
+  createFacility,
+  createRoad,
   createParkingRow,
   createCustomMap,
+  facilityEditorBounds,
+  roadEditorBounds,
   flattenCustomParkingSpots,
   loadCustomMaps,
   makeEntityId,
@@ -29,12 +35,24 @@ import {
   saveCustomMaps,
   validateCustomMap,
   type CustomMap,
+  type CustomFacility,
   type FlattenedCustomParkingSpot,
   type CustomParkingRow,
   type CustomSelection,
   type ParkingSpotState,
 } from "../config/customLevels";
-import type { PropObstacleKind } from "../config/gameLevels";
+import type { ParkingFacilityKind, PropObstacleKind } from "../config/gameLevels";
+import { getParkingEntrancePlan } from "../config/parkingEntrance";
+import {
+  DEFAULT_ROAD_WIDTH,
+  DEFAULT_CURB_WIDTH,
+  DEFAULT_CURB_HEIGHT,
+  ROAD_TWO_WAY_MIN_WIDTH,
+  hasRoadCenterline,
+  validateRoadShape,
+} from "../config/roads";
+import { RoadControls, RoadSprite } from "./roads/RoadEditorLayer";
+import { useRoadEditor } from "./roads/useRoadEditor";
 import "./LevelEditor.css";
 
 type PaletteKind =
@@ -42,6 +60,8 @@ type PaletteKind =
   | "spot"
   | "row"
   | "wall"
+  | "road"
+  | ParkingFacilityKind
   | "xuegaotong"
   | "dianpingche"
   | "lixiangbaimo";
@@ -93,8 +113,9 @@ const OBSTACLE_EDITOR_ASSETS: Record<
 > = {
   xuegaotong: {
     src: "./image/editor/cone-top.png",
-    width: 0.8,
-    depth: 0.8,
+    // 实际模型底座约 0.25，略留边缘；图例不再与汽车一样宽。
+    width: 0.3,
+    depth: 0.3,
   },
   dianpingche: {
     src: "./image/editor/scooter-top.png",
@@ -121,10 +142,14 @@ const PALETTE: Array<{
   { kind: "spot", label: "单个车位", icon: <FaSquareParking /> },
   { kind: "row", label: "一排车位", icon: <FaSquareParking /> },
   { kind: "wall", label: "墙体", icon: <FaGripLines /> },
+  { kind: "road", label: "曲线道路", icon: <FaBezierCurve /> },
+  { kind: "entrance", label: "岗亭道闸", icon: <FacilityPaletteIcon kind="entrance" /> },
+  { kind: "fence", label: "栅栏", icon: <FacilityPaletteIcon kind="fence" /> },
+  { kind: "carport", label: "钢结构车棚", icon: <FacilityPaletteIcon kind="carport" /> },
   {
     kind: "xuegaotong",
     label: "雪糕筒",
-    icon: <img src={OBSTACLE_EDITOR_ASSETS.xuegaotong.src} alt="" />,
+    icon: <img className="level-editor-cone-icon" src={OBSTACLE_EDITOR_ASSETS.xuegaotong.src} alt="" />,
   },
   {
     kind: "dianpingche",
@@ -137,6 +162,104 @@ const PALETTE: Array<{
     icon: <img src={OBSTACLE_EDITOR_ASSETS.lixiangbaimo.src} alt="" />,
   },
 ];
+
+const FACILITY_LABELS: Record<ParkingFacilityKind, string> = {
+  entrance: "岗亭道闸",
+  fence: "栅栏",
+  carport: "钢结构车棚",
+};
+
+function FacilityPaletteIcon({ kind }: { kind: ParkingFacilityKind }) {
+  return (
+    <svg width="32" height="28" viewBox="0 0 32 28" fill="none" aria-hidden="true">
+      {kind === "entrance" ? (
+        <>
+          <path d="M3 13h10v11H3z" fill="#657886" stroke="currentColor" />
+          <path d="M2 11h12v3H2z" fill="#9db3bf" />
+          <path d="M5 16h6v4H5z" fill="#bce8f0" />
+          <path d="M16 18h13" stroke="#eee8df" strokeWidth="3" />
+          <path d="M18 18h3m4 0h3" stroke="#e96858" strokeWidth="3" />
+          <path d="M16 18v6m13-3v3" stroke="currentColor" strokeWidth="2" />
+        </>
+      ) : kind === "fence" ? (
+        <>
+          <path d="M4 8h24v13H4z" fill="#637785" fillOpacity=".25" stroke="currentColor" />
+          <path d="m4 9 13 12M11 8l14 13M18 8l10 10M4 17l9-9m-3 13L23 8m-6 13 11-10" stroke="currentColor" strokeOpacity=".65" />
+          <path d="M4 5v20M28 5v20" stroke="currentColor" strokeWidth="2.2" />
+        </>
+      ) : (
+        <>
+          <path d="M5 14v11m22-11v11M10 14v8m12-8v8" stroke="currentColor" strokeWidth="2" />
+          <path d="m2 13 14-8 14 8-14 4z" fill="#7b99aa" stroke="currentColor" />
+          <path d="m16 5 0 12m-9-7 14 4m-9-7 14 4" stroke="#bbccd4" strokeWidth=".8" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function FacilitySprite({ facility }: { facility: CustomFacility }) {
+  const { width } = facility;
+  if (facility.kind === "fence") {
+    const count = Math.max(1, Math.ceil(width / 2));
+    return (
+      <g pointerEvents="none">
+        <rect x={-width / 2} y="-.08" width={width} height=".16" fill="#8197a2" fillOpacity=".45" stroke="#bfd0d8" strokeWidth=".035" />
+        <path d={`M ${-width / 2} -.06 H ${width / 2} M ${-width / 2} .06 H ${width / 2}`} stroke="#d0dbe0" strokeWidth=".035" />
+        {Array.from({ length: count + 1 }, (_, i) => (
+          <rect key={i} x={-width / 2 + (width * i) / count - 0.09} y="-.09" width=".18" height=".18" rx=".025" fill="#c8d4da" stroke="#667b87" strokeWidth=".025" />
+        ))}
+      </g>
+    );
+  }
+  if (facility.kind === "carport") {
+    const depth = facility.depth ?? 3.4;
+    const halfRoofWidth = width / 2 + 0.44;
+    const halfRoofDepth = depth / 2 + 0.36;
+    const postX = width / 2 + 0.22;
+    const postZ = depth / 2 + 0.14;
+    const purlins = Math.max(2, Math.ceil(width / 1.8));
+    return (
+      <g pointerEvents="none">
+        <rect x={-halfRoofWidth} y={-halfRoofDepth} width={halfRoofWidth * 2} height={halfRoofDepth * 2} fill="#8aa6b8" fillOpacity=".2" stroke="#8db3c8" strokeWidth=".065" />
+        {Array.from({ length: 5 }, (_, i) => {
+          const z = -halfRoofDepth + (halfRoofDepth * 2 * i) / 4;
+          return <path key={i} d={`M ${-halfRoofWidth} ${z} H ${halfRoofWidth}`} stroke="#a6becc" strokeOpacity=".6" strokeWidth={i === 2 ? ".07" : ".025"} />;
+        })}
+        {Array.from({ length: purlins + 1 }, (_, i) => {
+          const x = -postX + (postX * 2 * i) / purlins;
+          return <path key={i} d={`M ${x} ${-postZ} V ${postZ}`} stroke="#b7c8d0" strokeWidth=".06" strokeOpacity=".7" />;
+        })}
+        {[-postX, postX].flatMap((x) =>
+          [-postZ, postZ].map((z) => (
+            <rect key={`${x}-${z}`} x={x - 0.1} y={z - 0.1} width=".2" height=".2" fill="#dbe0df" stroke="#526974" strokeWidth=".035" />
+          )),
+        )}
+        <path d={`M ${-halfRoofWidth} ${halfRoofDepth + 0.045} H ${halfRoofWidth}`} stroke="#a9bdc5" strokeWidth=".07" />
+        <text x="0" y=".1" textAnchor="middle" fontSize=".28" fill="#c5dce8">钢结构车棚</text>
+      </g>
+    );
+  }
+  const { booth, hinge, bollards, zSign, width: openingWidth } =
+    getParkingEntrancePlan(width, facility.flipZ);
+  const boothRoofWidth = booth.width * 1.22;
+  const boothRoofDepth = booth.depth * 1.25;
+  return (
+    <g pointerEvents="none">
+      <path d={`M ${-openingWidth / 2} ${-1.1 * zSign} V ${0.3 * zSign} M ${openingWidth / 2} ${-1.1 * zSign} V ${0.3 * zSign}`} stroke="#c3c7bf" strokeOpacity=".55" strokeDasharray=".2 .14" strokeWidth=".04" />
+      <rect x={booth.x - boothRoofWidth / 2} y={booth.z - boothRoofDepth / 2} width={boothRoofWidth} height={boothRoofDepth} rx=".035" fill="#819dab" stroke="#c9dce2" strokeWidth=".06" />
+      <path d={`M ${booth.x - boothRoofWidth / 2 + 0.08} ${booth.z - 0.3 * zSign} H ${booth.x + boothRoofWidth / 2 - 0.08}`} stroke="#b6c9d2" strokeWidth=".04" />
+      <text x={booth.x} y={booth.z + 0.12} textAnchor="middle" fontSize=".24" fill="#eff8fb">岗亭</text>
+      <rect x={hinge.x - 0.09} y={hinge.z - 0.11} width=".18" height=".22" rx=".025" fill="#d6d7c9" stroke="#6e848c" strokeWidth=".025" />
+      <path d={`M ${hinge.x} ${hinge.z} H ${openingWidth / 2}`} stroke="#f1ede1" strokeWidth=".09" />
+      <path d={`M ${hinge.x} ${hinge.z} H ${openingWidth / 2}`} stroke="#d85e4e" strokeWidth=".09" strokeDasharray=".18 .18" />
+      {bollards.map(({ x, z }) => (
+        <circle key={`${x}-${z}`} cx={x} cy={z} r=".07" fill="#f5c85d" stroke="#626c70" strokeWidth=".025" />
+      ))}
+      <path d="M 0 .3 V -.05 M -.14 .09 L 0 -.05 L .14 .09" transform={`scale(1 ${zSign})`} stroke="#9fc1ca" strokeWidth=".055" />
+    </g>
+  );
+}
 
 function ParkingCarSprite({
   src = EDITOR_CAR_ASSET,
@@ -306,6 +429,20 @@ function applySelectionDelta(
         wall.x = original.x + deltaX;
         wall.z = original.z + deltaZ;
       }
+    } else if (selection.kind === "road") {
+      const original = source.roads.find((item) => item.id === selection.id);
+      const road = map.roads.find((item) => item.id === selection.id);
+      if (original && road) {
+        road.x = original.x + deltaX;
+        road.z = original.z + deltaZ;
+      }
+    } else if (selection.kind === "facility") {
+      const original = source.facilities.find((item) => item.id === selection.id);
+      const facility = map.facilities.find((item) => item.id === selection.id);
+      if (original && facility) {
+        facility.x = original.x + deltaX;
+        facility.z = original.z + deltaZ;
+      }
     } else {
       const original = source.obstacles.find(
         (obstacle) => obstacle.id === selection.id,
@@ -454,6 +591,12 @@ function selectionPosition(map: CustomMap, selection: CustomSelection) {
   if (selection.kind === "wall") {
     return map.walls.find((wall) => wall.id === selection.id);
   }
+  if (selection.kind === "facility") {
+    return map.facilities.find((facility) => facility.id === selection.id);
+  }
+  if (selection.kind === "road") {
+    return map.roads.find((road) => road.id === selection.id);
+  }
   return map.obstacles.find((obstacle) => obstacle.id === selection.id);
 }
 
@@ -550,6 +693,14 @@ function selectionBounds(
           wall.rotationY,
         )
       : null;
+  }
+  if (selection.kind === "facility") {
+    const facility = map.facilities.find((item) => item.id === selection.id);
+    return facility ? facilityEditorBounds(facility) : null;
+  }
+  if (selection.kind === "road") {
+    const road = map.roads.find((item) => item.id === selection.id);
+    return road ? roadEditorBounds(road) : null;
   }
   const obstacle = map.obstacles.find((item) => item.id === selection.id);
   if (!obstacle) return null;
@@ -660,6 +811,24 @@ function rotateSelectionGroup(
         wall.x = tidy(point.x);
         wall.z = tidy(point.z);
         wall.rotationY += angle;
+      }
+    } else if (selection.kind === "road") {
+      const original = source.roads.find((item) => item.id === selection.id);
+      const road = map.roads.find((item) => item.id === selection.id);
+      if (original && road) {
+        const point = rotatePointAround(original.x, original.z, pivot, angle);
+        road.x = tidy(point.x);
+        road.z = tidy(point.z);
+        road.rotationY += angle;
+      }
+    } else if (selection.kind === "facility") {
+      const original = source.facilities.find((item) => item.id === selection.id);
+      const facility = map.facilities.find((item) => item.id === selection.id);
+      if (original && facility) {
+        const point = rotatePointAround(original.x, original.z, pivot, angle);
+        facility.x = tidy(point.x);
+        facility.z = tidy(point.z);
+        facility.rotationY += angle;
       }
     } else {
       const original = source.obstacles.find(
@@ -784,26 +953,51 @@ export default function LevelEditor({
     [activeMap, pushHistory, replaceActiveMap],
   );
 
+  const screenToWorld = useCallback((clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, z: 0 };
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return { x: 0, z: 0 };
+    const result = point.matrixTransform(matrix.inverse());
+    return { x: result.x, z: result.y };
+  }, []);
+
+  const roadEditor = useRoadEditor({ activeMap, commitMap, setSelection, screenToWorld });
+
+  const cancelRoadInteraction = roadEditor.cancelInteraction;
+  useEffect(() => {
+    historyRef.current = [];
+    futureRef.current = [];
+    dragRef.current = null;
+    setSelectedItems([]);
+    setSnapGuide(null);
+  }, [activeMap.id]);
+
   const undo = useCallback(() => {
+    cancelRoadInteraction();
     const previous = historyRef.current.at(-1);
     if (!previous) return;
     historyRef.current = historyRef.current.slice(0, -1);
     futureRef.current = [...futureRef.current, structuredClone(activeMap)];
     replaceActiveMap(previous);
     setSelection(null);
-  }, [activeMap, replaceActiveMap, setSelection]);
+  }, [activeMap, cancelRoadInteraction, replaceActiveMap, setSelection]);
 
   const redo = useCallback(() => {
+    cancelRoadInteraction();
     const next = futureRef.current.at(-1);
     if (!next) return;
     futureRef.current = futureRef.current.slice(0, -1);
     historyRef.current = [...historyRef.current, structuredClone(activeMap)];
     replaceActiveMap(next);
     setSelection(null);
-  }, [activeMap, replaceActiveMap, setSelection]);
+  }, [activeMap, cancelRoadInteraction, replaceActiveMap, setSelection]);
 
   const updateSelection = useCallback(
-    (patch: Record<string, number | string>) => {
+    (patch: Record<string, number | string | boolean>) => {
       if (!selection) return;
       commitMap((map) => {
         const requestedState = patch.state as ParkingSpotState | undefined;
@@ -860,6 +1054,14 @@ export default function LevelEditor({
           map.walls = map.walls.map((wall) =>
             wall.id === selection.id ? { ...wall, ...patch } : wall,
           );
+        } else if (selection.kind === "road") {
+          map.roads = map.roads.map((road) =>
+            road.id === selection.id ? { ...road, ...patch } : road,
+          );
+        } else if (selection.kind === "facility") {
+          map.facilities = map.facilities.map((facility) =>
+            facility.id === selection.id ? { ...facility, ...patch } : facility,
+          );
         } else {
           map.obstacles = map.obstacles.map((obstacle) =>
             obstacle.id === selection.id ? { ...obstacle, ...patch } : obstacle,
@@ -895,6 +1097,12 @@ export default function LevelEditor({
             .filter((row) => row.spots.length > 0);
         } else if (item.kind === "wall") {
           map.walls = map.walls.filter((wall) => wall.id !== item.id);
+        } else if (item.kind === "road") {
+          map.roads = map.roads.filter((road) => road.id !== item.id);
+        } else if (item.kind === "facility") {
+          map.facilities = map.facilities.filter(
+            (facility) => facility.id !== item.id,
+          );
         } else if (item.kind === "obstacle") {
           map.obstacles = map.obstacles.filter(
             (obstacle) => obstacle.id !== item.id,
@@ -989,6 +1197,28 @@ export default function LevelEditor({
             map.obstacles.push(copy);
             nextSelections.push({ kind: "obstacle", id: copy.id });
           }
+        } else if (item.kind === "road") {
+          const source = map.roads.find((road) => road.id === item.id);
+          if (source) {
+            const copy = {
+              ...structuredClone(source), id: makeEntityId("road"),
+              x: source.x + GRID_SIZE, z: source.z + GRID_SIZE,
+            };
+            map.roads.push(copy);
+            nextSelections.push({ kind: "road", id: copy.id });
+          }
+        } else if (item.kind === "facility") {
+          const source = map.facilities.find((facility) => facility.id === item.id);
+          if (source) {
+            const copy = {
+              ...source,
+              id: makeEntityId("facility"),
+              x: source.x + GRID_SIZE,
+              z: source.z + GRID_SIZE,
+            };
+            map.facilities.push(copy);
+            nextSelections.push({ kind: "facility", id: copy.id });
+          }
         }
       }
       return map;
@@ -1035,20 +1265,9 @@ export default function LevelEditor({
     updateSelection,
   ]);
 
-  const screenToWorld = useCallback((clientX: number, clientY: number) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: 0, z: 0 };
-    const point = svg.createSVGPoint();
-    point.x = clientX;
-    point.y = clientY;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return { x: 0, z: 0 };
-    const result = point.matrixTransform(matrix.inverse());
-    return { x: result.x, z: result.y };
-  }, []);
-
   const startEntityDrag = useCallback(
     (event: React.PointerEvent<SVGElement>, nextSelection: CustomSelection) => {
+      if (event.button !== 0) return;
       event.stopPropagation();
       const entity = selectionPosition(activeMap, nextSelection);
       if (!entity) return;
@@ -1091,6 +1310,7 @@ export default function LevelEditor({
   );
 
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (roadEditor.pointerMove(event)) return;
     const drag = dragRef.current;
     if (!drag) return;
     const point = screenToWorld(event.clientX, event.clientY);
@@ -1160,6 +1380,14 @@ export default function LevelEditor({
           };
           map.walls.push(wall);
           setSelection({ kind: "wall", id: wall.id });
+        } else if (kind === "road") {
+          const road = createRoad(px, pz);
+          map.roads.push(road);
+          setSelection({ kind: "road", id: road.id });
+        } else if (kind === "entrance" || kind === "fence" || kind === "carport") {
+          const facility = createFacility(kind, px, pz);
+          map.facilities.push(facility);
+          setSelection({ kind: "facility", id: facility.id });
         } else {
           const obstacle = {
             id: makeEntityId("obstacle"),
@@ -1238,6 +1466,7 @@ export default function LevelEditor({
   );
 
   const startPlay = () => {
+    if (roadEditor.isDrawing) return;
     const errors = validateCustomMap(activeMap);
     setValidationErrors(errors);
     if (errors.length === 0) {
@@ -1269,6 +1498,14 @@ export default function LevelEditor({
     selection?.kind === "wall"
       ? activeMap.walls.find((wall) => wall.id === selection.id)
       : null;
+  const facilitySelection =
+    selection?.kind === "facility"
+      ? activeMap.facilities.find((facility) => facility.id === selection.id)
+      : null;
+  const roadSelection = selection?.kind === "road"
+    ? activeMap.roads.find((road) => road.id === selection.id)
+    : null;
+  const roadErrors = useMemo(() => roadSelection ? validateRoadShape(roadSelection) : [], [roadSelection]);
 
   return (
     <main className="level-editor-shell">
@@ -1335,7 +1572,7 @@ export default function LevelEditor({
           >
             <FaFloppyDisk /> 保存
           </button>
-          <button className="level-editor-play-button" onClick={startPlay}>
+          <button className="level-editor-play-button" onClick={startPlay} disabled={roadEditor.isDrawing}>
             <FaPlay /> 开始试玩
           </button>
         </div>
@@ -1345,24 +1582,35 @@ export default function LevelEditor({
         <aside className="level-editor-palette-panel">
           <div className="level-editor-panel-title">
             <span>组件</span>
-            <small>7</small>
+            <small>{PALETTE.length}</small>
           </div>
           <div className="level-editor-palette-grid">
             {PALETTE.map((item) => (
               <button
                 key={item.kind}
-                className="level-editor-palette-item"
+                className={`level-editor-palette-item${item.kind === "road" && roadEditor.isDrawing ? " active" : ""}`}
+                aria-pressed={item.kind === "road" ? roadEditor.isDrawing : undefined}
                 draggable
                 onDragStart={(event) =>
                   event.dataTransfer.setData("application/x-parking-component", item.kind)
                 }
-                onClick={() => addPaletteItem(item.kind)}
+                onClick={() => {
+                  if (item.kind === "road") roadEditor.beginDrawing();
+                  else {
+                    roadEditor.cancelDrawing();
+                    addPaletteItem(item.kind);
+                  }
+                }}
               >
                 <span>{item.icon}</span>
                 {item.label}
               </button>
             ))}
           </div>
+
+          <p className="level-editor-road-help">
+            曲线道路：在画布连续落点，完成后拖动控制柄调弯。将出口两侧路沿与墙体或栅栏接合，围住停车区，即可只从道路进入。
+          </p>
 
           <div className="level-editor-map-heading">
             <span>我的地图</span>
@@ -1397,25 +1645,39 @@ export default function LevelEditor({
           </div>
         </aside>
 
-        <section className="level-editor-canvas-panel">
-          <div className="level-editor-canvas-toolbar">
-            <div>
-              <strong>{activeMap.name}</strong>
-              <span>
-                {CUSTOM_MAP_BOUNDS.width}m × {CUSTOM_MAP_BOUNDS.depth}m
-              </span>
-            </div>
-            <div className="level-editor-zoom-controls">
-              <button onClick={() => zoom(0.85)} title="放大">
-                <FaMagnifyingGlassPlus />
-              </button>
-              <button onClick={() => zoom(1.18)} title="缩小">
-                <FaMagnifyingGlassMinus />
-              </button>
-              <button onClick={() => setViewBox(DEFAULT_VIEWBOX)} title="适合画布">
-                <FaExpand />
-              </button>
-            </div>
+        <section className={`level-editor-canvas-panel${roadEditor.isDrawing ? " is-drawing-road" : ""}`}>
+          <div className={`level-editor-canvas-toolbar${roadEditor.isDrawing ? " has-road-drawing" : ""}`}>
+            {roadEditor.isDrawing ? (
+              <div className="level-editor-road-drawing" role="status">
+                <div><FaBezierCurve /><strong>绘制道路</strong><span>{roadEditor.points.length}/32 节点</span></div>
+                <p>{roadEditor.points.length >= 32 ? "已达节点上限，请完成绘制。" : "在画布连续点击落点，双击或 Enter 完成；Esc 取消。"}</p>
+                <div className="level-editor-road-drawing-actions">
+                  <button onClick={roadEditor.removeDrawingPoint} disabled={roadEditor.points.length === 0}>撤回</button>
+                  <button onClick={roadEditor.cancelDrawing}>取消</button>
+                  <button className="primary" onClick={roadEditor.finishDrawing} disabled={roadEditor.points.length < 2}>完成绘制 <kbd>Enter</kbd></button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <strong>{activeMap.name}</strong>
+                  <span>
+                    {CUSTOM_MAP_BOUNDS.width}m × {CUSTOM_MAP_BOUNDS.depth}m
+                  </span>
+                </div>
+                <div className="level-editor-zoom-controls">
+                  <button onClick={() => zoom(0.85)} title="放大">
+                    <FaMagnifyingGlassPlus />
+                  </button>
+                  <button onClick={() => zoom(1.18)} title="缩小">
+                    <FaMagnifyingGlassMinus />
+                  </button>
+                  <button onClick={() => setViewBox(DEFAULT_VIEWBOX)} title="适合画布">
+                    <FaExpand />
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           <div
@@ -1427,25 +1689,35 @@ export default function LevelEditor({
                 "application/x-parking-component",
               ) as PaletteKind;
               if (!kind) return;
+              roadEditor.cancelInteraction();
               const point = screenToWorld(event.clientX, event.clientY);
               addPaletteItem(kind, point.x, point.z);
             }}
           >
             <svg
               ref={svgRef}
-              className="level-editor-canvas"
+              className={`level-editor-canvas${roadEditor.isDrawing ? " is-drawing-road" : ""}`}
               viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
               preserveAspectRatio="xMidYMid meet"
               onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                if (roadEditor.isDrawing) {
+                  roadEditor.addPoint(screenToWorld(event.clientX, event.clientY));
+                  return;
+                }
                 if (!event.shiftKey) setSelection(null);
+              }}
+              onDoubleClick={() => {
+                if (roadEditor.isDrawing) roadEditor.finishDrawing();
               }}
               onPointerMove={handlePointerMove}
               onPointerUp={() => {
+                roadEditor.endDrag();
                 dragRef.current = null;
                 setSnapGuide(null);
-                setSaveState("保存中");
               }}
               onPointerCancel={() => {
+                roadEditor.endDrag(true);
                 dragRef.current = null;
                 setSnapGuide(null);
               }}
@@ -1483,6 +1755,19 @@ export default function LevelEditor({
                 fill="url(#editor-major-grid)"
               />
 
+              {activeMap.roads.map((storedRoad) => {
+                const road = roadEditor.preview?.id === storedRoad.id ? roadEditor.preview : storedRoad;
+                const item: CustomSelection = { kind: "road", id: road.id };
+                return (
+                  <g key={road.id} className="level-editor-svg-entity" role="button" aria-label="曲线道路"
+                    transform={`translate(${road.x} ${road.z}) rotate(${degrees(road.rotationY)})`}
+                    onPointerDown={(event) => startEntityDrag(event, item)}>
+                    <title>曲线道路：拖动整体移动，选中后拖动节点或控制柄</title>
+                    <RoadSprite road={road} selected={isSelected(item)} />
+                  </g>
+                );
+              })}
+
               {snapGuide && (
                 <g pointerEvents="none">
                   <line
@@ -1516,6 +1801,39 @@ export default function LevelEditor({
                   <circle r=".08" fill="#ff9f43" />
                 </g>
               )}
+
+              {/* 设施先绘制，棚下车位仍能优先点选；车棚可从外伸屋檐选择。 */}
+              {activeMap.facilities.map((facility) => {
+                const itemSelection: CustomSelection = {
+                  kind: "facility",
+                  id: facility.id,
+                };
+                const selected = isSelected(itemSelection);
+                const primary = sameSelection(selection, itemSelection);
+                const bounds = facilityEditorBounds({ ...facility, x: 0, z: 0, rotationY: 0 });
+                return (
+                  <g
+                    key={facility.id}
+                    className="level-editor-svg-entity"
+                    transform={`translate(${facility.x} ${facility.z}) rotate(${degrees(facility.rotationY)})`}
+                    onPointerDown={(event) => startEntityDrag(event, itemSelection)}
+                  >
+                    <title>{FACILITY_LABELS[facility.kind]}</title>
+                    <rect
+                      x={bounds.minX - 0.1}
+                      y={bounds.minZ - 0.1}
+                      width={bounds.maxX - bounds.minX + 0.2}
+                      height={bounds.maxZ - bounds.minZ + 0.2}
+                      rx=".08"
+                      pointerEvents="all"
+                      fill={selected ? "rgba(94,231,255,.045)" : "transparent"}
+                      stroke={selected ? (primary ? "#ff9f43" : "#5ee7ff") : "none"}
+                      strokeWidth=".09"
+                    />
+                    <FacilitySprite facility={facility} />
+                  </g>
+                );
+              })}
 
               {activeMap.parkingSpots.map((spot, index) => {
                 const itemSelection: CustomSelection = {
@@ -1710,15 +2028,30 @@ export default function LevelEditor({
                 const selected = isSelected(itemSelection);
                 const primary = sameSelection(selection, itemSelection);
                 const asset = OBSTACLE_EDITOR_ASSETS[obstacle.kind];
+                const hitWidth = Math.max(0.7, asset.width);
+                const hitDepth = Math.max(0.7, asset.depth);
                 return (
                   <g
                     key={obstacle.id}
                     className="level-editor-svg-entity"
+                    role="button"
+                    aria-label={`${PALETTE.find((item) => item.kind === obstacle.kind)?.label ?? "障碍物"}（地图组件）`}
+                    tabIndex={0}
                     transform={`translate(${obstacle.x} ${obstacle.z}) rotate(${degrees(obstacle.rotationY)})`}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelection(itemSelection);
+                      }
+                    }}
                     onPointerDown={(event) =>
                       startEntityDrag(event, itemSelection)
                     }
                   >
+                    {/* 小图例仍保留足够的点击范围；透明底板接收点选和拖动。 */}
+                    <rect x={-hitWidth / 2} y={-hitDepth / 2}
+                      width={hitWidth} height={hitDepth}
+                      fill="transparent" pointerEvents="all" />
                     {selected && (
                       <rect
                         x={-asset.width / 2 - 0.12}
@@ -1752,6 +2085,8 @@ export default function LevelEditor({
                   startEntityDrag(event, { kind: "spawn" })
                 }
               >
+                <rect x="-1.3" y="-.66" width="2.6" height="1.32"
+                  fill="transparent" pointerEvents="all" />
                 {isSelected({ kind: "spawn" }) && (
                   <rect x="-1.55" y="-.82" width="3.1" height="1.64" rx=".38" fill="none" stroke={selection?.kind === "spawn" ? "#ff9f43" : "#5ee7ff"} strokeWidth=".11" />
                 )}
@@ -1759,6 +2094,31 @@ export default function LevelEditor({
                 <path d="M 1.65 0 L 1.25 -.34 L 1.25 .34 Z" fill="#ff9f43" />
                 <text x="0" y=".13" textAnchor="middle" fontSize=".36" fontWeight="700" fill="#fff">起点</text>
               </g>
+
+              {roadSelection && selectedItems.length === 1 && !roadEditor.isDrawing && (
+                <RoadControls
+                  road={roadEditor.preview?.id === roadSelection.id ? roadEditor.preview : roadSelection}
+                  activeIndex={roadEditor.activeNode?.roadId === roadSelection.id ? roadEditor.activeNode.index : undefined}
+                  onDrag={roadEditor.startNodeDrag}
+                />
+              )}
+
+              {roadEditor.isDrawing && (
+                <g>
+                  <g pointerEvents="none" opacity=".8">
+                    <RoadSprite road={{
+                      nodes: roadEditor.draftNodes,
+                      width: DEFAULT_ROAD_WIDTH,
+                      curbWidth: DEFAULT_CURB_WIDTH,
+                      curbHeight: DEFAULT_CURB_HEIGHT,
+                    }} />
+                    {roadEditor.points.map((point, index) => (
+                      <circle key={index} cx={point.x} cy={point.z} r=".12" fill="#ff9f43" stroke="#fff" strokeWidth=".035" />
+                    ))}
+                  </g>
+                  <rect x={viewBox.x} y={viewBox.y} width={viewBox.width} height={viewBox.height} fill="transparent" pointerEvents="all" />
+                </g>
+              )}
             </svg>
           </div>
 
@@ -1766,6 +2126,7 @@ export default function LevelEditor({
             <span><i className="target" /> 目标车位 {allParkingSpots.filter((spot) => spot.state === "target").length}</span>
             <span><i className="occupied" /> 占用 {allParkingSpots.filter((spot) => spot.state === "occupied").length}</span>
             <span><i className="empty" /> 空位 {allParkingSpots.filter((spot) => spot.state === "empty").length}</span>
+            <span>道路 {activeMap.roads.length}</span>
             <span className="level-editor-grid-state">网格 {GRID_SIZE}m</span>
           </footer>
         </section>
@@ -1825,6 +2186,10 @@ export default function LevelEditor({
                 ? "车位排"
                 : selection?.kind === "rowSpot"
                   ? "组内车位"
+                  : facilitySelection
+                    ? FACILITY_LABELS[facilitySelection.kind]
+                  : roadSelection
+                    ? "曲线道路"
                   : selection
                     ? "选中组件"
                     : "未选择组件"}
@@ -1999,6 +2364,63 @@ export default function LevelEditor({
                   <NumberField label="墙体长度" value={wallSelection.length} min={1} max={20} step={0.5} suffix="m" onChange={(value) => updateSelection({ length: value })} />
                 )}
 
+                {roadSelection && (
+                  <>
+                    <NumberField label="道路净宽" value={roadSelection.width} min={1.6} max={8} step={.1} suffix="m" onChange={(value) => updateSelection({ width: value })} />
+                    <p className="level-editor-road-marking-hint">
+                      {hasRoadCenterline(roadSelection.width) ? "已自动添加中央白色虚线。" : "当前道路不显示中央虚线。"}
+                      净宽达到 {ROAD_TWO_WAY_MIN_WIDTH}m 时自动显示，包含两车会车及路沿间隙。
+                    </p>
+                    <div className="level-editor-coordinate-grid">
+                      <NumberField label="路沿高度" value={roadSelection.curbHeight} min={.25} max={1.2} step={.01} suffix="m" onChange={(value) => updateSelection({ curbHeight: value })} />
+                      <NumberField label="路沿宽度" value={roadSelection.curbWidth} min={.1} max={.6} step={.01} suffix="m" onChange={(value) => updateSelection({ curbWidth: value })} />
+                    </div>
+                    <div className="level-editor-road-node-actions">
+                      <button onClick={() => roadEditor.smoothRoad(roadSelection)}>平滑曲线</button>
+                      <button disabled={roadSelection.nodes.length <= 2 || roadEditor.activeNode?.roadId !== roadSelection.id || roadEditor.activeNode.index >= roadSelection.nodes.length}
+                        onClick={() => roadEditor.removeNode(roadSelection)}>删除选中节点</button>
+                    </div>
+                    <p className="level-editor-road-help">拖动方形节点改变路线，拖动蓝色控制柄调弯；按住 Alt 可单独调整一侧。道路首尾开放，两侧路沿阻挡车辆。</p>
+                    {roadErrors.length > 0 && <div className="level-editor-validation" role="alert">{roadErrors.map((error) => <span key={error}>{error}</span>)}</div>}
+                  </>
+                )}
+
+                {facilitySelection && (
+                  <>
+                    <NumberField
+                      label={facilitySelection.kind === "entrance" ? "通道净宽" : facilitySelection.kind === "fence" ? "栅栏长度" : "车棚宽度"}
+                      value={facilitySelection.width * 2}
+                      min={facilitySelection.kind === "entrance" ? 3.2 : facilitySelection.kind === "fence" ? 1 : 1.6}
+                      max={facilitySelection.kind === "entrance" ? 8 : 40}
+                      step={0.2}
+                      suffix="m"
+                      onChange={(value) => updateSelection({ width: value / 2 })}
+                    />
+                    {facilitySelection.kind === "carport" && (
+                      <NumberField
+                        label="车棚进深"
+                        value={(facilitySelection.depth ?? 3.4) * 2}
+                        min={2}
+                        max={24}
+                        step={0.2}
+                        suffix="m"
+                        onChange={(value) => updateSelection({ depth: value / 2 })}
+                      />
+                    )}
+                    {facilitySelection.kind !== "entrance" && (
+                      <NumberField
+                        label={facilitySelection.kind === "fence" ? "栅栏高度" : "车棚檐高"}
+                        value={(facilitySelection.height ?? (facilitySelection.kind === "fence" ? 1.65 : 1.5)) * 2}
+                        min={facilitySelection.kind === "fence" ? 1 : 2.5}
+                        max={facilitySelection.kind === "fence" ? 6 : 8}
+                        step={0.1}
+                        suffix="m"
+                        onChange={(value) => updateSelection({ height: value / 2 })}
+                      />
+                    )}
+                  </>
+                )}
+
                 <div className="level-editor-selection-actions">
                   {selection.kind !== "rowSpot" && (
                     <>
@@ -2009,6 +2431,16 @@ export default function LevelEditor({
                         <FaRotateRight />
                       </button>
                     </>
+                  )}
+                  {facilitySelection?.kind === "entrance" && (
+                    <button
+                      title="上下翻转"
+                      aria-label="上下翻转"
+                      aria-pressed={Boolean(facilitySelection.flipZ)}
+                      onClick={() => updateSelection({ flipZ: !facilitySelection.flipZ })}
+                    >
+                      <FaArrowsUpDown />
+                    </button>
                   )}
                   {selection.kind !== "spawn" && (
                     <>

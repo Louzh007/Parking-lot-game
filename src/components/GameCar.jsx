@@ -17,6 +17,8 @@ const HULL_SCALE = [1, 1, 1];
 
 const GameCar = ({
   currentModel = "xiaomi su7-action3",
+  cameraMode = "orbit",
+  carVisualRef = /** @type {import("react").RefObject<THREE.Group | null> | null} */ (null),
   keyPressed,
   enableSpaceJump = false,
   health,
@@ -52,11 +54,15 @@ const GameCar = ({
 
     // 获取当前车速计算伤害
     const speed = Math.abs(wheelSpeedRef.current);
+    const isParkingStructure = otherBody?.userData?.type === "parking-structure";
 
     const minSpeedForDamage = 0.05;
-    if (speed > minSpeedForDamage) {
-      const damage = Math.floor(speed * 50);
-      onCollision(damage);
+    if (speed > minSpeedForDamage || isParkingStructure) {
+      // 新增的固定围栏/柱子也拦住低速挪车；扣款沿用原来的速度阈值。
+      if (speed > minSpeedForDamage) {
+        const damage = Math.floor(speed * 50);
+        onCollision(damage);
+      }
 
       // 💥 碰撞瞬间停车：逻辑 1
       wheelSpeedRef.current = 0;
@@ -65,6 +71,7 @@ const GameCar = ({
       // 🛡️ 坐标回退：逻辑 2 (防止穿墙卡死)
       if (lastValidPos.current) {
         worldPos.current.copy(lastValidPos.current);
+        if (isParkingStructure) worldRotY.current = lastValidRotY.current;
       }
     }
   };
@@ -73,6 +80,7 @@ const GameCar = ({
   const worldPos = useRef(new Vector3(...initialPos));
   const lastValidPos = useRef(new Vector3(...initialPos)); // 新增：记录上一帧有效位置
   const worldRotY = useRef(initialRotY);
+  const lastValidRotY = useRef(initialRotY);
 
   // ✅ 挂载后立即把初始位置同步到 RigidBody，避免第一帧前出现瞬移
   useEffect(() => {
@@ -243,6 +251,51 @@ const GameCar = ({
   useEffect(() => {
     applyPaintColor(paint);
   }, [applyPaintColor, paint]);
+
+  // The exterior assets use dark, reflective glass. Keep a clear view from
+  // inside, and restore the cloned materials exactly when leaving the cabin.
+  useEffect(() => {
+    if (cameraMode !== "cockpit") return;
+
+    const originals = new Map();
+    scene.traverse((node) => {
+      if (!node.isMesh) return;
+      const materials = Array.isArray(node.material) ? node.material : [node.material];
+      materials.forEach((material) => {
+        if (!material || originals.has(material)) return;
+        const isCabinGlass = /^Car_window/.test(material.name)
+          || material.name === "toumingboli"
+          || material.name === "YU7_D_Glass"
+          || material.name === "mat_3d66-VRayMtl-22009778-078";
+        if (!isCabinGlass) return;
+
+        const original = {
+          opacity: material.opacity,
+          transparent: material.transparent,
+          depthWrite: material.depthWrite,
+        };
+        for (const property of ["metalness", "envMapIntensity", "transmission"]) {
+          if (property in material) original[property] = material[property];
+        }
+        originals.set(material, original);
+
+        material.opacity = 0.08;
+        material.transparent = true;
+        material.depthWrite = false;
+        if ("metalness" in material) material.metalness = 0;
+        if ("envMapIntensity" in material) material.envMapIntensity = 0.15;
+        if ("transmission" in material) material.transmission = 0;
+        material.needsUpdate = true;
+      });
+    });
+
+    return () => {
+      originals.forEach((original, material) => {
+        Object.assign(material, original);
+        material.needsUpdate = true;
+      });
+    };
+  }, [cameraMode, scene]);
 
   // 尾灯/大灯
   useEffect(() => {
@@ -439,6 +492,7 @@ const GameCar = ({
     // ---- 停车时不计算移动，直接返回 ----
     if (Math.abs(wheelSpeedRef.current) < 0.01) {
       lastValidPos.current.copy(worldPos.current); // 即使静止也更新有效位置
+      lastValidRotY.current = worldRotY.current;
       carRBRef.current.setNextKinematicTranslation({
         x: worldPos.current.x,
         y: worldPos.current.y,
@@ -455,6 +509,7 @@ const GameCar = ({
 
     // 在计算新位置之前，记录当前有效位置
     lastValidPos.current.copy(worldPos.current);
+    lastValidRotY.current = worldRotY.current;
 
     // ---- 核心移动逻辑：计算新位置写入 worldPos/worldRotY ----
     const zhuanxiangjiao = zuoqianlunParent.current.rotation.y;
@@ -564,8 +619,10 @@ const GameCar = ({
         </mesh>
       )}
       {/* 视觉模型：位置由父级 RigidBody 驱动，本地 position 保持 (0,0,0) */}
-      <group ref={carParent}>
-        <primitive object={scene} ref={modelRef} />
+      <group ref={carVisualRef}>
+        <group ref={carParent}>
+          <primitive object={scene} ref={modelRef} />
+        </group>
       </group>
     </RigidBody>
   );

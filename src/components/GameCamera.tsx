@@ -1,77 +1,187 @@
-import { CameraControls, CameraControlsImpl } from "@react-three/drei";
+import { CameraControls, type CameraControlsImpl } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
-import { MathUtils, Vector3, PerspectiveCamera } from "three";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import type { RapierRigidBody } from "@react-three/rapier";
+import { Euler, MathUtils, Object3D, PerspectiveCamera, Quaternion, Vector2, Vector3 } from "three";
+
+export type DrivingCameraMode = "orbit" | "cockpit";
 
 interface GameCameraProps {
-  carRBRef: React.RefObject<any>; // 玩家车辆的刚体引用
-  initialPos?: [number, number, number]; // 初始位置（用于立即对焦）
+  carRBRef: React.RefObject<RapierRigidBody | null>;
+  carVisualRef?: React.RefObject<Object3D | null>;
+  initialPos?: [number, number, number];
+  initialRotY?: number;
+  currentModel?: string;
+  cameraMode?: DrivingCameraMode;
 }
 
-export function GameCamera({ carRBRef, initialPos }: GameCameraProps) {
-  const controls = useThree((state) => state.controls) as CameraControlsImpl;
-  const camera = useThree((state) => state.camera);
-  // const scene = useThree((state) => state.scene);
+// +X faces the bonnet, -Z is the driver's side. Tune each cabin separately:
+// the sedans use a lower seating position than the taller YU7 cabin.
+const DRIVER_EYES: Record<string, [number, number, number]> = {
+  "xiaomi su7-action3": [0.14, 0.57, -0.22],
+  su7U2: [0.14, 0.59, -0.23],
+  "xiaomi-yu7": [0.05, 0.60, -0.22],
+};
+const DEFAULT_POSITION: [number, number, number] = [0, 0, 0];
+const MAX_YAW = MathUtils.degToRad(85);
+const MAX_PITCH = MathUtils.degToRad(25);
+const REST_PITCH = MathUtils.degToRad(-6);
+// The Canvas camera survives level retries. Keep its baseline across component
+// remounts instead of accidentally recording the previous cockpit projection.
+const CAMERA_PROJECTIONS = new WeakMap<PerspectiveCamera, { fov: number; near: number }>();
 
-  // 相机偏移量（相对于车的位置）
-  const cameraOffset = useRef(new Vector3(0, 3, 6)); // 默认：车后方、上方
-  const carPos = useRef(new Vector3());
-  const lastCarPos = useRef(new Vector3());
-
-  // 初始化：立即跳转到初始位置
-  useEffect(() => {
-    if (!controls || !initialPos) return;
-
-    // 立即对焦到初始位置
-    const initialCarPos = new Vector3(...initialPos);
-    const targetCameraPos = initialCarPos.clone().add(cameraOffset.current);
-
-    controls.setLookAt(
-      targetCameraPos.x,
-      targetCameraPos.y,
-      targetCameraPos.z,
-      initialCarPos.x,
-      initialCarPos.y,
-      initialCarPos.z,
-      // true, // 立即跳转，无过渡
-    );
-
-    lastCarPos.current.copy(initialCarPos);
-  }, [controls, initialPos]);
-
-  // 设置 FOV
-  useEffect(() => {
-    if (camera instanceof PerspectiveCamera) {
-      camera.fov = 40;
-      camera.updateProjectionMatrix();
+export function GameCamera({
+  carRBRef,
+  carVisualRef,
+  initialPos = DEFAULT_POSITION,
+  initialRotY = 0,
+  currentModel = "xiaomi su7-action3",
+  cameraMode = "orbit",
+}: GameCameraProps) {
+  const controls = useRef<CameraControlsImpl>(null);
+  const { camera, gl } = useThree();
+  const originalProjection = useMemo(() => {
+    if (!(camera instanceof PerspectiveCamera)) return null;
+    let baseline = CAMERA_PROJECTIONS.get(camera);
+    if (!baseline) {
+      baseline = { fov: camera.fov, near: camera.near };
+      CAMERA_PROJECTIONS.set(camera, baseline);
     }
+    return baseline;
   }, [camera]);
+  const orbitPosition = useRef(new Vector3(0, 3, 6));
+  const orbitTarget = useRef(new Vector3());
+  const previousMode = useRef<DrivingCameraMode | null>(null);
+  const carPosition = useRef(new Vector3());
+  const carRotation = useRef(new Quaternion());
+  const lookRotation = useRef(new Quaternion());
+  const lookEuler = useRef(new Euler(0, 0, 0, "YXZ"));
+  const eye = useMemo(() => new Vector3(...(DRIVER_EYES[currentModel] ?? DRIVER_EYES["xiaomi su7-action3"])), [currentModel]);
+  const look = useRef(new Vector2());
+  const targetLook = useRef(new Vector2());
+  const pointer = useRef<{ id: number; x: number; y: number } | null>(null);
 
-  useFrame(() => {
-    if (!controls || !carRBRef.current) return;
+  useLayoutEffect(() => {
+    if (!(camera instanceof PerspectiveCamera)) return;
+    camera.fov = cameraMode === "cockpit" ? 70 : 40;
+    camera.near = cameraMode === "cockpit" ? 0.015 : originalProjection!.near;
+    camera.updateProjectionMatrix();
+  }, [camera, cameraMode, originalProjection]);
 
-    // 从刚体获取当前实时世界位置
-    const translation = carRBRef.current.translation();
-    carPos.current.set(translation.x, translation.y, translation.z);
+  useLayoutEffect(() => () => {
+    if (!(camera instanceof PerspectiveCamera) || !originalProjection) return;
+    camera.fov = originalProjection.fov;
+    camera.near = originalProjection.near;
+    camera.updateProjectionMatrix();
+  }, [camera, originalProjection]);
 
-    // 关键：使用 moveTo 移动控制器目标，同时相机会保持相对偏移跟随
-    // 这样在移动时，用户依然可以自由旋转和缩放视角
-    controls.moveTo(
-      carPos.current.x,
-      carPos.current.y,
-      carPos.current.z,
-      true, // 平滑过渡
-    );
+  useLayoutEffect(() => {
+    const controller = controls.current;
+    if (!controller) return;
+    // Physics refs can still point at a removed body during a React commit.
+    // Use the most recent frame sample here; read Rapier only in useFrame.
+    if (previousMode.current === null) carPosition.current.set(...initialPos);
+
+    if (cameraMode === "cockpit" && previousMode.current === "orbit") {
+      controller.getPosition(orbitPosition.current).sub(carPosition.current);
+      controller.getTarget(orbitTarget.current).sub(carPosition.current);
+      controller.stop();
+    }
+    if (cameraMode === "orbit") {
+      const p = carPosition.current;
+      const offset = orbitPosition.current;
+      const target = orbitTarget.current;
+      void controller.setLookAt(p.x + offset.x, p.y + offset.y, p.z + offset.z,
+        p.x + target.x, p.y + target.y, p.z + target.z, false);
+    }
+    look.current.set(0, 0);
+    targetLook.current.set(0, 0);
+    previousMode.current = cameraMode;
+  }, [cameraMode, carRBRef, initialPos]);
+
+  useEffect(() => {
+    if (cameraMode !== "cockpit") return;
+    const canvas = gl.domElement;
+    const release = () => {
+      const active = pointer.current;
+      pointer.current = null;
+      targetLook.current.set(0, 0);
+      if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id);
+    };
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      canvas.setPointerCapture(event.pointerId);
+    };
+    const move = (event: PointerEvent) => {
+      const active = pointer.current;
+      if (!active || active.id !== event.pointerId) return;
+      if (!(event.buttons & 1)) { release(); return; }
+      targetLook.current.x = MathUtils.clamp(targetLook.current.x - (event.clientX - active.x) * 0.004, -MAX_YAW, MAX_YAW);
+      targetLook.current.y = MathUtils.clamp(targetLook.current.y - (event.clientY - active.y) * 0.004, -MAX_PITCH, MAX_PITCH);
+      active.x = event.clientX;
+      active.y = event.clientY;
+    };
+    const up = (event: PointerEvent) => {
+      if (event.pointerId === pointer.current?.id && event.button === 0) release();
+    };
+    const contextMenu = (event: MouseEvent) => event.preventDefault();
+    canvas.addEventListener("pointerdown", down);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("contextmenu", contextMenu);
+    canvas.addEventListener("lostpointercapture", release);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      release();
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("contextmenu", contextMenu);
+      canvas.removeEventListener("lostpointercapture", release);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, [cameraMode, currentModel, gl]);
+
+  // Drei updates orbit controls at priority -1, including when input is disabled.
+  // Apply the cockpit pose afterwards so the driver's view always wins.
+  useFrame((_, delta) => {
+    const body = carRBRef.current;
+    const visual = carVisualRef?.current;
+    if (visual) {
+      // Follow Rapier's interpolated render transform exactly. Reading only
+      // the simulation position lets the camera drift against the cabin.
+      visual.getWorldPosition(carPosition.current);
+      visual.getWorldQuaternion(carRotation.current);
+    } else {
+      const translation = body?.translation();
+      carPosition.current.set(...initialPos);
+      if (translation) carPosition.current.set(translation.x, translation.y, translation.z);
+      const rotation = body?.rotation();
+      if (rotation) carRotation.current.set(rotation.x, rotation.y, rotation.z, rotation.w);
+      else carRotation.current.setFromAxisAngle(camera.up, initialRotY);
+    }
+
+    if (cameraMode === "orbit") {
+      if (body || visual) void controls.current?.moveTo(carPosition.current.x, carPosition.current.y, carPosition.current.z, true);
+      return;
+    }
+
+    const damping = pointer.current ? 24 : 7;
+    const dt = Math.min(delta, 0.1);
+    look.current.x = MathUtils.damp(look.current.x, targetLook.current.x, damping, dt);
+    look.current.y = MathUtils.damp(look.current.y, targetLook.current.y, damping, dt);
+    camera.position.copy(eye).applyQuaternion(carRotation.current).add(carPosition.current);
+    lookEuler.current.set(REST_PITCH + look.current.y, -Math.PI / 2 + look.current.x, 0, "YXZ");
+    lookRotation.current.setFromEuler(lookEuler.current);
+    camera.quaternion.copy(carRotation.current).multiply(lookRotation.current);
+    camera.updateMatrixWorld();
   });
 
-  return (
-    <CameraControls
-      makeDefault
-      // smoothTime={0.1} // 游戏模式下增加轻微平滑感
-      minPolarAngle={MathUtils.degToRad(10)} // 防止穿地
-      maxPolarAngle={MathUtils.degToRad(85)} // 限制俯视角度
-      maxDistance={7} // 游戏模式摄像头最远距离
-      minDistance={2}
-    />
-  );
+  return <CameraControls ref={controls} makeDefault enabled={cameraMode === "orbit"}
+    minPolarAngle={MathUtils.degToRad(10)} maxPolarAngle={MathUtils.degToRad(85)}
+    maxDistance={7} minDistance={2} />;
 }
