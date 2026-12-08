@@ -23,12 +23,15 @@ import {
   GAME_LEVELS,
   expandParkingLayoutToSpots,
   PARKING_SPOT_DEPTH,
-  type WallConfig,
   type PropObstacleConfig,
   type PropObstacleKind,
   type GameLevel,
 } from "../config/gameLevels";
 import { getVehicleConfig } from "../config/vehicles";
+import ParkingFence from "./parking/ParkingFence";
+import ParkingFacility from "./parking/ParkingFacility";
+import ParkingCarport from "./parking/ParkingCarport";
+import BezierRoad from "./parking/BezierRoad";
 
 /** 浮点容差：角点在边界上也算在内 */
 const EPS = 1e-3;
@@ -339,46 +342,6 @@ const Wall = ({
   );
 };
 
-function buildBoundaryWalls(
-  boundary:
-    | {
-        size: number;
-        height?: number;
-        thickness?: number;
-        centerY?: number;
-      }
-    | undefined,
-): WallConfig[] {
-  if (!boundary) return [];
-
-  const size = boundary.size;
-  const thickness = boundary.thickness ?? 0.4;
-  const height = boundary.height ?? 1;
-  const centerY = boundary.centerY ?? height / 2;
-  const halfSize = size / 2;
-  const offset = halfSize + thickness / 2;
-  const horizontalLength = size + thickness * 2;
-
-  return [
-    {
-      position: [0, centerY, -offset],
-      args: [horizontalLength, height, thickness],
-    },
-    {
-      position: [0, centerY, offset],
-      args: [horizontalLength, height, thickness],
-    },
-    {
-      position: [-offset, centerY, 0],
-      args: [thickness, height, size],
-    },
-    {
-      position: [offset, centerY, 0],
-      args: [thickness, height, size],
-    },
-  ];
-}
-
 // =================================================================
 // --- 关卡配置的道具障碍（雪糕筒 / 电瓶车等 glb）---
 // =================================================================
@@ -629,14 +592,6 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
   const levelConfig =
     levelConfigOverride ??
     GAME_LEVELS[Math.min(levelIndex, GAME_LEVELS.length - 1)];
-  const boundaryWalls = useMemo(
-    () => buildBoundaryWalls(levelConfig.boundary),
-    [levelConfig.boundary],
-  );
-  const allWalls = useMemo(
-    () => [...boundaryWalls, ...levelConfig.walls],
-    [boundaryWalls, levelConfig.walls],
-  );
   const lastParkingCheckAt = useRef(0);
   // 矩形停车判定：复用四元数/向量，避免 useFrame 里每帧分配
   const carQuatRef = useRef(new THREE.Quaternion());
@@ -790,6 +745,11 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
       {/* 地面：游戏模式 PBR 贴图大平面 */}
       <ParkingGround />
 
+      {/* 贝塞尔道路首尾开放，两侧抬高路沿通过固定碰撞体限制横向驶入。 */}
+      {(levelConfig.roads ?? []).map((road, index) => (
+        <BezierRoad key={`road-${index}`} road={road} />
+      ))}
+
       {/* 车位 + 障碍车 */}
       {parkingSpots.map((spot, index) => {
         const isTarget = targetEmptySpotIndices.has(index);
@@ -818,8 +778,15 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
         );
       })}
 
-      {/* 边界围墙 + 关卡内部墙体 */}
-      {allWalls.map((wall, idx) => (
+      {/* 外围始终闭合；可编辑设施只由关卡配置决定，不给外围自动开口。 */}
+      {levelConfig.boundary && <ParkingFence boundary={levelConfig.boundary} />}
+      {(levelConfig.facilities ?? []).map((facility, index) => (
+        <ParkingFacility key={`facility-${index}`} config={facility} carRigidBodyRef={carRigidBodyRef} />
+      ))}
+      {(levelConfig.carports ?? []).map((carport, index) => (
+        <ParkingCarport key={`carport-${index}`} {...carport} />
+      ))}
+      {levelConfig.walls.map((wall, idx) => (
         <Wall
           key={`wall-${idx}`}
           position={wall.position}

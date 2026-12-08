@@ -1,5 +1,5 @@
 import { Vector3, Group } from "three"; // 导入 Vector3
-import { useRef, useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier"; //导入物理组件
 import Car from "./components/Car"; //展示版汽车控制
@@ -7,7 +7,9 @@ import GameCar from "./components/GameCar"; // 游戏版汽车控制
 import ParkingLevel from "./components/ParkingLevel"; // 把车位游戏组件导入
 
 import { Camera } from "./components/Camera";
-import { GameCamera } from "./components/GameCamera"; // 新增：游戏相机
+import { GameCamera, type DrivingCameraMode } from "./components/GameCamera";
+import { CockpitMirrorViews, type MirrorViewports } from "./components/CockpitMirrorViews";
+import { CockpitReverseDisplay } from "./components/CockpitReverseDisplay";
 import { Lights } from "./components/Lights";
 
 // 导入拆分的UI组件
@@ -32,7 +34,9 @@ import {
   type CustomMap,
 } from "./config/customLevels";
 import type { GameLevel } from "./config/gameLevels";
-import { FaPenRuler } from "react-icons/fa6";
+import GameToolbar from "./components/ui/GameToolbar";
+import CockpitMirrorOverlay from "./components/ui/CockpitMirrorOverlay";
+import { getVehicleConfig } from "./config/vehicles";
 
 /**
  * 开发测试开关：设为 true 时，所有关卡从一开始就视为已解锁，
@@ -46,6 +50,7 @@ function App() {
   const [currentModel, setCurrentModel] = useState("xiaomi su7-action3"); // 当前模型
 
   const [isGameMode, setIsGameMode] = useState(false); // 是否游戏模式（控制 Car 组件 vs GameCar 组件）
+  const [drivingCameraMode, setDrivingCameraMode] = useState<DrivingCameraMode>("orbit");
   const [gameIntroActive, setGameIntroActive] = useState(false);
   const [musicMuted, setMusicMuted] = useState(false);
   const [isLevelEditorOpen, setIsLevelEditorOpen] = useState(false);
@@ -57,6 +62,10 @@ function App() {
   );
 
   const gameCarRBRef = useRef(null); // 游戏版车辆的刚体引用（传递给 ParkingLevel 组件）
+  const gameCarVisualRef = useRef<Group>(null);
+  const leftMirrorViewport = useRef<HTMLDivElement>(null);
+  const rightMirrorViewport = useRef<HTMLDivElement>(null);
+  const mirrorViewports = useMemo<MirrorViewports>(() => [leftMirrorViewport, rightMirrorViewport], []);
 
   const [keyPressed, setKeyPressed] = useState({
     w: false,
@@ -124,6 +133,8 @@ function App() {
 
   const currentLevelConfig = customLevelConfig ?? GAME_LEVELS[levelIndex];
   const isCustomGame = customLevelConfig !== null;
+  const showCockpitFeeds = isGameMode && drivingCameraMode === "cockpit" && !gameIntroActive && !isLoading && !gameResult;
+  const currentVehicle = getVehicleConfig(currentModel);
 
   // 切换关卡或重置时
   const resetGame = useCallback(
@@ -286,6 +297,25 @@ function App() {
     setKeyPressed((prev) => ({ ...prev, [key]: isPressed })); //...prev 是 ES6 中的扩展运算符（spread operator），主要用于复制对象的属性
   }, []);
 
+  const toggleDrivingCamera = useCallback(() => {
+    setDrivingCameraMode((mode) => mode === "orbit" ? "cockpit" : "orbit");
+  }, []);
+
+  useEffect(() => {
+    if (!isGameMode || isLevelEditorOpen || gameResult || gameIntroActive || isLoading) return;
+    const switchView = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select")))) return;
+      if (event.code === "KeyV") {
+        event.preventDefault();
+        toggleDrivingCamera();
+      }
+    };
+    window.addEventListener("keydown", switchView);
+    return () => window.removeEventListener("keydown", switchView);
+  }, [isGameMode, isLevelEditorOpen, gameResult, gameIntroActive, isLoading, toggleDrivingCamera]);
+
   useMusicController({
     isGameMode,
     keyPressed,
@@ -313,6 +343,7 @@ function App() {
 
   return (
     <div
+      className={isGameMode ? "game-mode" : "showroom-mode"}
       style={{
         width: "100vw",
         height: "100vh",
@@ -341,6 +372,7 @@ function App() {
               <GameCar
                 key={`car-${currentModel}-${resetKey}`} // 强制重置
                 currentModel={currentModel}
+                cameraMode={drivingCameraMode}
                 keyPressed={keyPressed}
                 enableSpaceJump={isSpaceJumpEnabled}
                 health={health} // 传递健康值
@@ -348,6 +380,7 @@ function App() {
                 setWheelSpeed={syncWheelSpeed} // 使用同步函数更新
                 setChetoufangxiang={setChetoufangxiang}
                 carRBRef={gameCarRBRef} // 把 ref 传给 GameCar
+                carVisualRef={gameCarVisualRef}
                 initialPos={currentLevelConfig.initialPos}
                 initialRotY={currentLevelConfig.initialRotY}
               />
@@ -391,7 +424,11 @@ function App() {
           <GameCamera
             key={`game-camera-${resetKey}`} // 重置关卡时重新对焦
             carRBRef={gameCarRBRef}
+            carVisualRef={gameCarVisualRef}
             initialPos={currentLevelConfig.initialPos}
+            initialRotY={currentLevelConfig.initialRotY}
+            currentModel={currentModel}
+            cameraMode={drivingCameraMode}
           />
         ) : (
           <Camera
@@ -402,8 +439,25 @@ function App() {
         )}
 
         <BloomEffect />
+        {showCockpitFeeds && (
+          <>
+            <CockpitReverseDisplay
+              key={`reverse-display-${currentModel}-${resetKey}`}
+              vehicle={currentVehicle}
+              carVisualRef={gameCarVisualRef}
+              wheelSpeedRef={wheelSpeedRef}
+              reverseRequested={keyPressed.s && !keyPressed.w}
+            />
+            <CockpitMirrorViews
+              carVisualRef={gameCarVisualRef}
+              halfWidth={currentVehicle.footprint.halfWidth}
+              viewports={mirrorViewports}
+            />
+          </>
+        )}
         <Huangjing isGameMode={isGameMode} />
       </Canvas>
+      {showCockpitFeeds && <CockpitMirrorOverlay viewports={mirrorViewports} />}
 
       {/* 游戏 UI - 移到 Canvas 外部，不受相机影响 */}
       {isGameMode && (
@@ -449,11 +503,25 @@ function App() {
           style={{ zIndex: 1000 }}
         />
       )}
-      <ModelSelector
-        currentModel={currentModel}
-        setCurrentModel={setCurrentModel}
-        isGameMode={isGameMode}
-      />
+      {!isGameMode && (
+        <ModelSelector currentModel={currentModel} setCurrentModel={setCurrentModel} />
+      )}
+      {isGameMode && !gameResult && (
+        <GameToolbar
+          key={resetKey}
+          currentModel={currentModel}
+          onSelectModel={setCurrentModel}
+          cameraMode={drivingCameraMode}
+          onToggleCamera={toggleDrivingCamera}
+          onExit={handleExitGame}
+          exitLabel={isCustomGame ? "返回编辑器" : "返回展厅"}
+          onOpenEditor={isCustomGame ? undefined : () => {
+            setEditorBackDestination("official-game");
+            setIsGameMode(false);
+            setIsLevelEditorOpen(true);
+          }}
+        />
+      )}
       <ZhuanchangVideo currentModel={currentModel} />
       <SpeedMeter
         wheelSpeed={wheelSpeed}
@@ -466,6 +534,7 @@ function App() {
         showCameraControls={!isGameMode}
         musicMuted={musicMuted}
         onToggleMusicMuted={() => setMusicMuted((muted) => !muted)}
+        isGameMode={isGameMode}
       />
       {/* 入口 UI */}
       {!isGameMode && (
@@ -481,32 +550,6 @@ function App() {
             <button className="parking-button-inner">炼狱停车场</button>
           </div>
         </div>
-      )}
-
-      {isGameMode && !isCustomGame && (
-        <button
-          type="button"
-          className="custom-editor-button"
-          onClick={() => {
-            setEditorBackDestination("official-game");
-            setIsGameMode(false);
-            setIsLevelEditorOpen(true);
-          }}
-        >
-          <FaPenRuler />
-          自定义地图
-        </button>
-      )}
-
-      {/* 退出 UI */}
-      {isGameMode && (
-        <button
-          onClick={handleExitGame}
-          className="exit-button"
-          aria-label={isCustomGame ? "返回编辑器" : "返回展厅"}
-        >
-          {isCustomGame ? "返回编辑器" : "返回展厅"}
-        </button>
       )}
 
       {/* 3. 加载动画（z-index最高，加载时显示） */}

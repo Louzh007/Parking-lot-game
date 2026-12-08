@@ -2,13 +2,13 @@ import { getVehicleConfig, getVehiclePaint } from "../../config/vehicles";
 import { useApp } from "../state";
 import "./VehiclePaintPicker.css";
 
-export function VehiclePaintPicker({ currentModel }: { currentModel: string }) {
+export function VehiclePaintPicker({ currentModel, compact = false }: { currentModel: string; compact?: boolean }) {
   const vehicle = getVehicleConfig(currentModel);
   const paint = useApp((state) => getVehiclePaint(vehicle.id, state.paintByVehicle[vehicle.id]));
   const setVehiclePaint = useApp((state) => state.setVehiclePaint);
 
   return (
-    <div className="vehicle-paint-picker" role="group" aria-label={`${vehicle.label}车漆`}>
+    <div className={`vehicle-paint-picker${compact ? " vehicle-paint-picker--compact" : ""}`} role="group" aria-label={`${vehicle.label}车漆`}>
       <div className="vehicle-paint-options">
         {vehicle.paints.map((option) => (
           <button

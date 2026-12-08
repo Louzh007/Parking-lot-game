@@ -12,6 +12,7 @@ const HELL_PARKING_GRADIENT =
 export default function Logo({ style, isGameMode = false }: LogoProps) {
   return (
     <div
+      className="app-logo"
       style={{
         position: "fixed",
         left: 36,

@@ -159,7 +159,7 @@ function CustomParticles({ mode = "showroom" }: { mode?: ParticleSceneMode }) {
   const pointSize = isGame ? 0.26 : 0.2;
 
   return (
-    <points ref={particlesRef}>
+    <points ref={particlesRef} name="ambient-particles">
       <bufferGeometry>
         <bufferAttribute
           attach="attributes-position"

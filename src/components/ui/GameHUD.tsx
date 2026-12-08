@@ -1,4 +1,5 @@
 import React from "react";
+import "./GameHUD.css";
 
 const POPUP_IMG = "./image/result_popup/";
 
@@ -643,7 +644,6 @@ function ResultStatRow({
 // =================================================================
 export const GameHUD: React.FC<GameHUDProps> = ({
   wallet,
-  maxWallet,
   collisionCount,
   difficultyStars,
   winText,
@@ -665,214 +665,43 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   isLastLevel,
   isCustomLevel = false,
 }) => {
-  const pct = Math.max(0, wallet / maxWallet);
-  const isTimeWarning = remainingTime <= 10;
-  const timerChrome = isTimeWarning
-    ? {
-        border: "0.5px solid #FFA6A6",
-        boxShadow:
-          "0 2px 2px -0.8px rgba(255, 32, 32, 0.15) inset, 0 -6px 6px -2px rgba(255, 255, 255, 0.30) inset, 0 -12px 8px -2.5px rgba(193, 0, 0, 0.50) inset, 0 -24px 18px -9px #A50000 inset",
-      }
-    : {
-        border: "0.5px solid #FFE1C3",
-        boxShadow:
-          "0 2px 2px -0.8px rgba(249, 132, 43, 0.15) inset, 0 -6px 6px -2px rgba(255, 255, 255, 0.30) inset, 0 -12px 8px -2.5px #E28B43 inset, 0 -24px 18px -9px #FF7300 inset",
-      };
+  // The Figma variants are three states of one countdown, with white digits.
+  const timerState = remainingTime <= 10 ? "critical" : remainingTime <= 20 ? "warning" : "normal";
 
   return (
     <>
-      {/* 剩余时间：分:秒；最后 10 秒切换红色内光 */}
-      <div
-        style={{
-          position: "fixed",
-          top: 32,
-          left: "50%",
-          transform: "translateX(-50%)",
-          minWidth: 56,
-          padding: "6px 24px",
-          borderRadius: 8,
-          background: "linear-gradient(180deg, #0A0909 0%, #1F0909 100%)",
-          color: "#ffffff",
-          fontSize: 24,
-          fontWeight: 800,
-          letterSpacing: 2,
-          fontVariantNumeric: "tabular-nums",
-          textAlign: "center",
-          zIndex: 1600,
-          pointerEvents: "none",
-          fontFamily: "'Segoe UI', sans-serif",
-          visibility: gameResult ? "hidden" : "visible",
-          ...timerChrome,
-        }}
-      >
-        {formatMmSs(remainingTime)}
-      </div>
-
-      {/* --- 顶部核心 UI 面板 --- */}
-      <div
-        style={{
-          position: "fixed",
-          top: 90,
-          left: 38,
-          width: 240,
-          height: 110,
-          backgroundImage: `url('./image/Level background.png')`, // 使用你的背景切图
-          backgroundSize: "100% 100%",
-          padding: "14px 14px 16px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-          zIndex: 1500,
-          pointerEvents: "none", // 避免遮挡点击
-          visibility: gameResult ? "hidden" : "visible",
-        }}
-      >
-        {/* 1. 关卡标题行 */}
-        <div style={{ display: "flex", alignItems: "baseline", gap: 14 }}>
-          <span
-            style={{
-              fontSize: 20,
-              fontWeight: 900,
-              color: "#fff",
-              letterSpacing: 2,
-            }}
-          >
-            {isCustomLevel ? "自定义" : "关卡"}
-          </span>
-          <span style={{ fontSize: 20, fontWeight: 800, color: "#FFF8A5" }}>
-            {currentLevel}{" "}
-            <span style={{ color: "rgba(255,255,255,0.3)", fontSize: 16 }}>
-              / {totalLevels}
-            </span>
-          </span>
-        </div>
-
-        {/* 2. 目标 & 难度行 */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: 8,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>
-              目标
-            </span>
-            <span style={{ color: "#FFF8A5", fontSize: 14, fontWeight: 400 }}>
-              {targetSpotId}
-            </span>
+      {!gameResult && (
+        <>
+          <div className={`game-hud-heading game-hud-timer--${timerState}`}>
+            <div className="game-hud-level">
+              <span>Level</span>
+              <strong>{currentLevel}</strong>
+            </div>
+            <div className="game-hud-timer" role="timer" aria-label={`剩余时间 ${formatMmSs(remainingTime)}`}>
+              {formatMmSs(remainingTime)}
+            </div>
           </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <span style={{ color: "rgba(255,255,255,0.6)", fontSize: 12 }}>
-              难度
-            </span>
-            {[1, 2, 3, 4].map((star) => (
-              <img
-                key={star}
-                src={
-                  star <= difficultyStars
-                    ? "./image/star-s-fill_light.png"
-                    : "./image/star-s-fill_normal.png"
-                }
-                style={{ width: 18, height: 18, objectFit: "contain" }}
-                alt="star"
-              />
-            ))}
+          <div className="game-hud-stats" aria-label="当前关卡信息">
+            <div className="game-hud-stat"><span>目标</span><strong>{targetSpotId}</strong></div>
+            <div className="game-hud-stat">
+              <span>难度</span>
+              <span className="game-hud-stars" aria-label={`${difficultyStars} 星难度`}>
+                {[1, 2, 3, 4].map((star) => (
+                  <img key={star} src={star <= difficultyStars ? "./image/star-s-fill_light.png" : "./image/star-s-fill_normal.png"} alt="" />
+                ))}
+              </span>
+            </div>
+            <div className="game-hud-stat">
+              <span className="game-hud-stat-label"><img src="./image/wallet_icon.png" alt="" />钱包</span>
+              <strong>¥ {wallet}</strong>
+            </div>
+            <div className="game-hud-stat">
+              <span className="game-hud-stat-label"><img src="./image/Collision_icon.png" alt="" />碰撞</span>
+              <strong className={collisionCount > 0 ? "game-hud-collision-warning" : undefined}>{collisionCount}</strong>
+            </div>
           </div>
-        </div>
-
-        {/* 3. 统计项行（钱包和碰撞） */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <img
-              src="./image/wallet_icon.png"
-              style={{ width: 20, objectFit: "contain" }}
-              alt="wallet"
-            />
-            <span style={{ fontSize: 14, fontWeight: 400, color: "#fff" }}>
-              ¥ {wallet}
-            </span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <img
-              src="./image/Collision_icon.png"
-              style={{ width: 20, objectFit: "contain" }}
-              alt="collision"
-            />
-            <span
-              style={{
-                fontSize: 14,
-                fontWeight: 400,
-                color: collisionCount > 0 ? "#ff4d4d" : "#fff",
-              }}
-            >
-              {collisionCount}
-            </span>
-          </div>
-        </div>
-
-        {/* 4. 底部进度条 + 左右装饰块 */}
-        <div
-          style={{
-            width: "100%",
-            height: 14,
-            position: "relative",
-            marginTop: 4,
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          <div
-            style={{
-              width: 8,
-              height: 4,
-              background: "rgba(255,255,255,0.5)",
-              borderRadius: 1,
-            }}
-          />
-          <div
-            style={{
-              flex: 1,
-              height: 4,
-              background: "rgba(255,255,255,0.12)",
-              borderRadius: 3,
-              position: "relative",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                width: `${pct * 100}%`,
-                height: "100%",
-                background: "#FFEA4F",
-                boxShadow: "0 0 12px #FFEA4F",
-                transition: "width 0.4s cubic-bezier(0.2, 0, 0.2, 1)",
-                borderRadius: 3,
-              }}
-            />
-          </div>
-          <div
-            style={{
-              width: 8,
-              height: 4,
-              background: "rgba(255,255,255,0.5)",
-              borderRadius: 1,
-            }}
-          />
-        </div>
-      </div>
+        </>
+      )}
 
       {gameResult && (
         <GameResultUI

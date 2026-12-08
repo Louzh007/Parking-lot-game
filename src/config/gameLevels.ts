@@ -1,3 +1,5 @@
+import type { BezierRoadConfig } from "./roads";
+
 // src/config/gameLevels.ts
 //
 // 【这个文件是干什么的】
@@ -25,12 +27,39 @@ export interface WallConfig {
 export interface LevelBoundaryConfig {
   /** 可活动区域尺寸，单位和关卡坐标一致；15 表示 15x15 的正方形停车场 */
   size: number;
-  /** 围墙高度；不写默认 1 */
+  /** 外围网围栏高度；不写默认 1.65（关卡内部墙体单独在 walls 配置） */
   height?: number;
-  /** 围墙厚度；不写默认 0.4 */
+  /** 外围碰撞厚度；不写默认 0.12 */
   thickness?: number;
   /** 围墙中心的 Y 坐标；不写则按 height/2 自动放到地面上方 */
   centerY?: number;
+  /** 围栏最大柱距；按边长等分，不会在末尾留下不完整网片 */
+  panelWidth?: number;
+}
+
+/** 可重复摆放的停车场设施；外围边界围栏始终闭合，入口作为独立设施放置。 */
+export type ParkingFacilityKind = "entrance" | "fence" | "carport";
+
+export interface ParkingFacilityConfig {
+  kind: ParkingFacilityKind;
+  position: [number, number, number];
+  /** Three 世界坐标中的 Y 轴旋转角，弧度。 */
+  rotationY?: number;
+  /** 入口沿自身 Z 轴镜像；岗亭保留在局部左侧，进出方向上下互换。 */
+  flipZ?: boolean;
+  /** 入口为净通行宽度，围栏为长度，车棚为覆盖宽度。 */
+  width: number;
+  depth?: number;
+  height?: number;
+}
+
+export interface ParkingCarportConfig {
+  /** 车棚中心；width/depth 对应要覆盖的车位占地，立柱自动放在左右外侧。 */
+  position: [number, number, number];
+  rotationY?: number;
+  width: number;
+  depth: number;
+  height?: number;
 }
 
 /** 游戏模式额外道具障碍：对应 public/models 下 glb 文件名（不含路径） */
@@ -161,6 +190,8 @@ export function expandParkingLayoutToSpots(level: GameLevel): ParkingSpotDef[] {
 }
 
 export interface GameLevel {
+  /** 贝塞尔道路及两侧固定路沿；道路首尾开放，局部控制点随道路旋转。 */
+  roads?: BezierRoadConfig[];
   id: number;
   label: string;
   difficultyStars: 1 | 2 | 3 | 4; // 难度星级（1～4），HUD 里画星星用
@@ -194,8 +225,12 @@ export interface GameLevel {
   silentEmptySpots?: string[];
   /** 本关要随机几个空位（会先尽量满足 targetSpots） */
   emptySpotsCount: number;
-  /** 停车场外边界：自动生成四面围墙，把车限制在场地内 */
+  /** 停车场外边界：自动生成四面无尖刺金属网围栏 */
   boundary?: LevelBoundaryConfig;
+  /** 可选钢结构车棚；建议先覆盖一整排，避免把立柱放在相邻车位之间。 */
+  carports?: ParkingCarportConfig[];
+  /** 自定义编辑器中摆放的入口、独立围栏、车棚。 */
+  facilities?: ParkingFacilityConfig[];
   /** 墙体列表：每堵墙 position + args，和车位一样手写 */
   walls: WallConfig[];
   /**
@@ -240,6 +275,8 @@ export const GAME_LEVELS: GameLevel[] = [
     targetSpots: ["A-2", "B-3"], // 在 A-2 / B-3 里随机出空位（共 emptySpotsCount 个）
     emptySpotsCount: 2,
     boundary: { size: 40 },
+    // 首关先覆盖 A 排；B 排露天，方便对比场景与练习不同停车视角。
+    carports: [{ position: [0, 0, -3.7], width: 7.2, depth: 3.4, height: 2.25 }],
     walls: [
       { position: [0, 0.5, -6], args: [8, 1, 0.2] },
       { position: [0, 0.5, 6], args: [8, 1, 0.2] },

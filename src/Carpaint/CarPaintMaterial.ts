@@ -68,10 +68,8 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
         }
 
         void main() {
-          // Distance based LOG to prevent shimmering
           vec3 p = v_WorldPosition;
           float dist = length(p - cameraPosition);
-          float opacity = 1.0 - clamp(mapLinear(dist, 0.0, 3.0, 0.0, 1.0), 0.0, 1.0);
           vec3 samplePosition = p;
 
           // Fresnel
@@ -79,8 +77,10 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
           f = smoothstep(-0.2, 0.7, f);
           
           // Flakes
+          float farFade = 1.0 - clamp(mapLinear(dist, 0.0, 3.0, 0.0, 1.0), 0.0, 1.0);
+          float nearFade = mix(0.12, 1.0, smoothstep(0.28, 1.15, dist));
           float noise = voronoi3DGrayscale(samplePosition * 1000.0);
-          noise = smoothstep(0.2, 1.0, noise) * (f) * opacity;
+          noise = smoothstep(0.2, 1.0, noise) * f * farFade * nearFade;
 
           csm_Roughness = mapLinear(noise, 0.0, 1.0, 0.3, 0.2);
           csm_Metalness = mapLinear(noise, 0.0, 1.0, 1.0, 0.0);
@@ -104,8 +104,6 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
 
           vec3 perlColor = overlayBlend(mix(uColorPerlPrev, uColorPerl, uColorTransitionProgress), csm_DiffuseColor.rgb, 0.2);
           csm_DiffuseColor.rgb = mix(csm_DiffuseColor.rgb, perlColor, perlFresnel);
-
-          // csm_FragColor.rgb = vec3(opacity);
         }
         
       `),
