@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { runtimeVehicleState, useInputStore } from "../components/state";
 
 type MusicTrack =
   | "showroomIdle"
@@ -9,15 +10,9 @@ type MusicTrack =
 
 type SoundEffect = "begin" | "crash" | "failure" | "success";
 
-interface KeyPressedState {
-  w: boolean;
-  s: boolean;
-}
-
 interface UseMusicControllerOptions {
   isGameMode: boolean;
-  keyPressed: KeyPressedState;
-  wheelSpeed: number;
+  wheelSpeedRef?: RefObject<number>;
   gameResult: "win" | "lose" | null;
   isLoading: boolean;
   gameSessionKey: number;
@@ -80,8 +75,7 @@ const isShowroomDriveTrack = (
 
 export function useMusicController({
   isGameMode,
-  keyPressed,
-  wheelSpeed,
+  wheelSpeedRef,
   gameResult,
   isLoading,
   gameSessionKey,
@@ -132,13 +126,38 @@ export function useMusicController({
     return nextTrack;
   }, [readLastShowroomDriveTrack]);
 
-  const isCarActive = useMemo(() => {
+  const readSpeed = useCallback(
+    () => wheelSpeedRef?.current ?? runtimeVehicleState.wheelSpeed,
+    [wheelSpeedRef],
+  );
+
+  const computeCarActive = useCallback(() => {
+    const keys = useInputStore.getState().keys;
     return (
-      keyPressed.w ||
-      keyPressed.s ||
-      Math.abs(wheelSpeed) > STOPPED_SPEED_THRESHOLD
+      keys.w ||
+      keys.s ||
+      Math.abs(readSpeed()) > STOPPED_SPEED_THRESHOLD
     );
-  }, [keyPressed.s, keyPressed.w, wheelSpeed]);
+  }, [readSpeed]);
+
+  const [isCarActive, setIsCarActive] = useState<boolean>(() => computeCarActive());
+
+  // 仅在“运动/静止”状态发生切换时更新 React 状态，避免每帧重渲染
+  useEffect(() => {
+    const syncActive = () => {
+      const nextActive = computeCarActive();
+      setIsCarActive((prev) => (prev === nextActive ? prev : nextActive));
+    };
+
+    syncActive();
+    const unsubscribe = useInputStore.subscribe(syncActive);
+    const timer = window.setInterval(syncActive, 100);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(timer);
+    };
+  }, [computeCarActive]);
 
   useEffect(() => {
     const clearShowroomStopTimer = () => {
@@ -257,7 +276,8 @@ export function useMusicController({
     Object.entries(TRACKS).forEach(([track, src]) => {
       const audio = new Audio(src);
       audio.loop = true;
-      audio.preload = "auto";
+      // 避免首屏并发下载全部 30MB+ 音频，仅在播放或切换时按需加载
+      audio.preload = track === "showroomIdle" ? "metadata" : "none";
       audio.volume = 0;
       audioByTrack[track as MusicTrack] = audio;
     });
@@ -265,14 +285,14 @@ export function useMusicController({
     Object.entries(SOUND_EFFECTS).forEach(([effect, src]) => {
       const audio = new Audio(src);
       audio.loop = false;
-      audio.preload = "auto";
+      audio.preload = "none";
       audio.volume = SFX_VOLUME;
       sfxByName[effect as SoundEffect] = audio;
     });
 
     const engineAudio = new Audio(ENGINE_TRACK);
     engineAudio.loop = true;
-    engineAudio.preload = "auto";
+    engineAudio.preload = "none";
     engineAudio.volume = 0;
     engineAudioRef.current = engineAudio;
 
@@ -362,38 +382,52 @@ export function useMusicController({
     previousCollisionCountRef.current = collisionCount;
   }, [collisionCount, isGameMode, playSoundEffect]);
 
+  // 直接通过事件订阅和轻量轮询驱动引擎音效，无需高频 React 重渲染
   useEffect(() => {
-    const engineAudio = engineAudioRef.current;
-    if (!engineAudio) return;
+    const syncEngineAudio = () => {
+      const engineAudio = engineAudioRef.current;
+      if (!engineAudio) return;
 
-    if (isGameMode || isLoading || !isCarActive || keyPressed.s) {
-      engineAudio.pause();
-      engineAudio.currentTime = 0;
-      engineAudio.volume = 0;
-      return;
-    }
+      const keys = useInputStore.getState().keys;
+      if (isGameMode || isLoading || !isCarActive || keys.s) {
+        if (!engineAudio.paused) {
+          engineAudio.pause();
+          engineAudio.currentTime = 0;
+        }
+        engineAudio.volume = 0;
+        return;
+      }
 
-    const isAccelerating = keyPressed.w;
-    const speedFactor = Math.min(
-      Math.abs(wheelSpeed) / ENGINE_SPEED_VOLUME_THRESHOLD,
-      1,
-    );
-    const targetVolume =
-      isAccelerating || speedFactor >= 1
-        ? ENGINE_MAX_VOLUME
-        : ENGINE_LOW_VOLUME +
-          (ENGINE_MAX_VOLUME - ENGINE_LOW_VOLUME) * speedFactor;
+      const speedFactor = Math.min(
+        Math.abs(readSpeed()) / ENGINE_SPEED_VOLUME_THRESHOLD,
+        1,
+      );
+      const targetVolume =
+        keys.w || speedFactor >= 1
+          ? ENGINE_MAX_VOLUME
+          : ENGINE_LOW_VOLUME +
+            (ENGINE_MAX_VOLUME - ENGINE_LOW_VOLUME) * speedFactor;
 
-    engineAudio.volume = targetVolume;
-    void engineAudio.play().catch(() => undefined);
-  }, [
-    isCarActive,
-    isGameMode,
-    isLoading,
-    keyPressed.s,
-    keyPressed.w,
-    wheelSpeed,
-  ]);
+      if (Math.abs(engineAudio.volume - targetVolume) > 0.005) {
+        engineAudio.volume = targetVolume;
+      }
+      if (engineAudio.paused) {
+        void engineAudio.play().catch(() => undefined);
+      }
+    };
+
+    syncEngineAudio();
+    const unsubscribe = useInputStore.subscribe(syncEngineAudio);
+    const timer =
+      !isGameMode && !isLoading && isCarActive
+        ? window.setInterval(syncEngineAudio, 80)
+        : null;
+
+    return () => {
+      unsubscribe();
+      if (timer !== null) window.clearInterval(timer);
+    };
+  }, [isCarActive, isGameMode, isLoading, readSpeed]);
 
   useEffect(() => {
     const retryAfterUserGesture = () => {

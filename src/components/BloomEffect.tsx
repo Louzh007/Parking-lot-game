@@ -6,8 +6,8 @@ import {
 
 export function BloomEffect() {
   return (
-    <EffectComposer>
-      <Bloom intensity={1} mipmapBlur luminanceThreshold={7} />
+    <EffectComposer multisampling={4}>
+      <Bloom intensity={0.75} mipmapBlur luminanceThreshold={7} />
       <ToneMapping />
     </EffectComposer>
   );

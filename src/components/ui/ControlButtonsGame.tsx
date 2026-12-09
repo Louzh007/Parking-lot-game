@@ -1,61 +1,69 @@
 // 游戏模式专用的 WASD 按钮（带四个图层 + 文字）
 
 import { useEffect } from "react";
+import { useInputStore, type KeyPressedState } from "../state";
 
 interface ControlButtonsGameProps {
-  keyPressed: {
-    w: boolean;
-    a: boolean;
-    s: boolean;
-    d: boolean;
-    space: boolean;
-  };
-  onKeyChange: (key: string, pressed: boolean) => void;
+  keyPressed?: KeyPressedState;
+  onKeyChange?: (key: keyof KeyPressedState, pressed: boolean) => void;
   enableSpaceJump?: boolean;
   style?: React.CSSProperties;
 }
 
 export default function ControlButtonsGame({
-  keyPressed,
+  keyPressed: propKeyPressed,
   onKeyChange,
   enableSpaceJump = false,
   style,
 }: ControlButtonsGameProps) {
-  // ==================== 键盘事件（和原来完全一致） ====================
+  const storeKeys = useInputStore((state) => state.keys);
+  const setStoreKey = useInputStore((state) => state.setKey);
+  const resetStoreKeys = useInputStore((state) => state.resetKeys);
+
+  const keyPressed = propKeyPressed ?? storeKeys;
+  const updateKey = onKeyChange ?? setStoreKey;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat) return;
       const key = e.key.toLowerCase();
       const targetKey = key === " " ? "space" : key;
-      if (["w", "a", "s", "d"].includes(targetKey)) {
-        onKeyChange(targetKey, true);
+      if (targetKey === "w" || targetKey === "a" || targetKey === "s" || targetKey === "d") {
+        updateKey(targetKey, true);
       }
       if (enableSpaceJump && targetKey === "space") {
-        onKeyChange("space", true);
+        updateKey("space", true);
       }
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const targetKey = key === " " ? "space" : key;
-      if (["w", "a", "s", "d"].includes(targetKey)) {
-        onKeyChange(targetKey, false);
+      if (targetKey === "w" || targetKey === "a" || targetKey === "s" || targetKey === "d") {
+        updateKey(targetKey, false);
       }
       if (enableSpaceJump && targetKey === "space") {
-        onKeyChange("space", false);
+        updateKey("space", false);
       }
+    };
+
+    const handleBlur = () => {
+      if (!onKeyChange) resetStoreKeys();
     };
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
-  }, [onKeyChange, enableSpaceJump]);
+  }, [updateKey, onKeyChange, resetStoreKeys, enableSpaceJump]);
 
-  const handlePress = (key: string) => onKeyChange(key, true);
-  const handleRelease = (key: string) => onKeyChange(key, false);
+  const handlePress = (key: keyof KeyPressedState) => updateKey(key, true);
+  const handleRelease = (key: keyof KeyPressedState) => updateKey(key, false);
 
   // ==================== 单键渲染函数（四个图层） ====================
   const renderKey = (

@@ -1,15 +1,11 @@
-import { Vector3, Group } from "three"; // 导入 Vector3
-import { useRef, useState, useEffect, useCallback, useMemo } from "react";
+import { Group } from "three";
+import type { RapierRigidBody } from "@react-three/rapier";
+import { Suspense, lazy, useRef, useState, useEffect, useCallback, useMemo } from "react";
 import { Canvas } from "@react-three/fiber";
-import { Physics } from "@react-three/rapier"; //导入物理组件
 import Car from "./components/Car"; //展示版汽车控制
-import GameCar from "./components/GameCar"; // 游戏版汽车控制
-import ParkingLevel from "./components/ParkingLevel"; // 把车位游戏组件导入
-
 import { Camera } from "./components/Camera";
-import { GameCamera, type DrivingCameraMode } from "./components/GameCamera";
-import { CockpitMirrorViews, type MirrorViewports } from "./components/CockpitMirrorViews";
-import { CockpitReverseDisplay } from "./components/CockpitReverseDisplay";
+import type { DrivingCameraMode } from "./components/GameCamera";
+import type { MirrorViewports } from "./components/CockpitMirrorViews";
 import { Lights } from "./components/Lights";
 
 // 导入拆分的UI组件
@@ -22,13 +18,16 @@ import SpeedMeter from "./components/ui/SpeedMeter";
 import { ZhuanchangVideo } from "./components/ui/zhuanchangVideo";
 import { UI } from "./components/ui";
 import { BloomEffect } from "./components/BloomEffect";
-import { useApp } from "./components/state";
+import {
+  runtimeVehicleState,
+  useApp,
+  useGameTimerStore,
+  useInputStore,
+} from "./components/state";
 import Huangjing from "./components/huangjing";
-import { GameHUD } from "./components/ui/GameHUD";
 import { GameStartIntro } from "./components/ui/GameStartIntro";
 import { GAME_LEVELS } from "./config/gameLevels";
 import { useMusicController } from "./audio/useMusicController";
-import LevelEditor from "./components/LevelEditor";
 import {
   customMapToGameLevel,
   type CustomMap,
@@ -37,6 +36,13 @@ import type { GameLevel } from "./config/gameLevels";
 import GameToolbar from "./components/ui/GameToolbar";
 import CockpitMirrorOverlay from "./components/ui/CockpitMirrorOverlay";
 import { getVehicleConfig } from "./config/vehicles";
+
+// 按需懒加载：展厅首屏不下载物理引擎（Rapier）、游戏关卡和 2400+ 行编辑器
+const LevelEditor = lazy(() => import("./components/LevelEditor"));
+const GamePhysicsScene = lazy(() => import("./components/GamePhysicsScene"));
+const GameHUD = lazy(() =>
+  import("./components/ui/GameHUD").then((m) => ({ default: m.GameHUD })),
+);
 
 /**
  * 开发测试开关：设为 true 时，所有关卡从一开始就视为已解锁，
@@ -61,58 +67,21 @@ function App() {
     null,
   );
 
-  const gameCarRBRef = useRef(null); // 游戏版车辆的刚体引用（传递给 ParkingLevel 组件）
+  const gameCarRBRef = useRef<RapierRigidBody | null>(null); // 游戏版车辆的刚体引用（传递给 ParkingLevel 组件）
   const gameCarVisualRef = useRef<Group>(null);
   const leftMirrorViewport = useRef<HTMLDivElement>(null);
   const rightMirrorViewport = useRef<HTMLDivElement>(null);
   const mirrorViewports = useMemo<MirrorViewports>(() => [leftMirrorViewport, rightMirrorViewport], []);
 
-  const [keyPressed, setKeyPressed] = useState({
-    w: false,
-    a: false,
-    s: false,
-    d: false,
-    space: false,
-  }); // WASD按键状态
   const [isLoading, setIsLoading] = useState(true); // 是否加载中
   const [loadingProgress, setLoadingProgress] = useState(0); // 加载进度
 
-  const [wheelSpeed, setWheelSpeed] = useState(0); // 车轮转速（控制码表、灯光）
-  const wheelSpeedRef = useRef(0); // 增加 Ref 同步速度，用于碰撞检测
-  const lastWheelSpeedUIUpdateAtRef = useRef(0);
-  const lastWheelSpeedUIValueRef = useRef(0);
+  const wheelSpeedRef = useRef(0); // 车轮转速（同步给物理碰撞、码表、相机与音效，不触发 App 重渲染）
 
-  // 包装 setWheelSpeed，同时更新 State 和 Ref
-  const syncWheelSpeed = useCallback(
-    (speed: number) => {
-      wheelSpeedRef.current = speed;
-
-      if (!isGameMode) {
-        lastWheelSpeedUIUpdateAtRef.current = performance.now();
-        lastWheelSpeedUIValueRef.current = speed;
-        setWheelSpeed(speed);
-        return;
-      }
-
-      const now = performance.now();
-      const prevUISpeed = lastWheelSpeedUIValueRef.current;
-      const shouldSyncUI =
-        now - lastWheelSpeedUIUpdateAtRef.current >= 50 ||
-        Math.abs(speed) < 0.01 ||
-        Math.sign(speed) !== Math.sign(prevUISpeed);
-
-      if (shouldSyncUI) {
-        lastWheelSpeedUIUpdateAtRef.current = now;
-        lastWheelSpeedUIValueRef.current = speed;
-        setWheelSpeed(speed);
-      }
-    },
-    [isGameMode],
-  );
-
-  const [chetoufangxiang, setChetoufangxiang] = useState<Vector3>(
-    new Vector3(1, 0, 0), // 初始方向：沿 X 轴正方向（可根据车型默认朝向调整）
-  );
+  const syncWheelSpeed = useCallback((speed: number) => {
+    wheelSpeedRef.current = speed;
+    runtimeVehicleState.wheelSpeed = speed;
+  }, []);
 
   const [health, setHealth] = useState(100); // 车辆健康度
 
@@ -125,9 +94,6 @@ function App() {
   const [collisionCount, setCollisionCount] = useState(0);
   const [gameResult, setGameResult] = useState<"win" | "lose" | null>(null);
   const [targetSpotId, setTargetSpotId] = useState("");
-  const [remainingTime, setRemainingTime] = useState(
-    GAME_LEVELS[0].timeLimitSec,
-  );
   const [resetKey, setResetKey] = useState(0); // 用于强制重置组件
   const gameEndedRef = useRef(false);
 
@@ -143,11 +109,10 @@ function App() {
       setWallet(config.wallet);
       setCollisionCount(0);
       setGameResult(null);
-      setRemainingTime(config.timeLimitSec);
-      setWheelSpeed(0);
+      useGameTimerStore.getState().setRemainingTime(config.timeLimitSec);
+      useInputStore.getState().resetKeys();
       wheelSpeedRef.current = 0;
-      lastWheelSpeedUIValueRef.current = 0;
-      lastWheelSpeedUIUpdateAtRef.current = performance.now();
+      runtimeVehicleState.wheelSpeed = 0;
       gameEndedRef.current = false;
       setHealth(100);
       setResetKey((prev) => prev + 1); // 增加 key 触发重新挂载
@@ -159,7 +124,7 @@ function App() {
     if (!isGameMode || gameResult || gameEndedRef.current) return;
 
     const timer = window.setInterval(() => {
-      setRemainingTime((prev) => {
+      useGameTimerStore.getState().setRemainingTime((prev) => {
         if (prev <= 1) {
           window.clearInterval(timer);
           if (!gameEndedRef.current) {
@@ -207,8 +172,11 @@ function App() {
       // 切回展厅模式时：
       // 1. 重置相机索引到 0
       useApp.getState().setCurrentCamera(0);
-      // 2. 关键：重置车头方向到初始值，确保展厅相机计算位置正确
-      setChetoufangxiang(new Vector3(1, 0, 0));
+      useInputStore.getState().resetKeys();
+      // 2. 关键：重置车头方向和速度到初始值，确保展厅相机计算位置正确
+      runtimeVehicleState.chetoufangxiang.set(1, 0, 0);
+      runtimeVehicleState.wheelSpeed = 0;
+      wheelSpeedRef.current = 0;
       // 3. 强制触发相机重置
       setResetKey((prev) => prev + 1);
     }
@@ -292,11 +260,6 @@ function App() {
     }
   }, [editorBackDestination]);
 
-  // 2. 事件处理：更新WASD按键状态（传递给ControlButtons和Car组件）
-  const handleKeyChange = useCallback((key: string, isPressed: boolean) => {
-    setKeyPressed((prev) => ({ ...prev, [key]: isPressed })); //...prev 是 ES6 中的扩展运算符（spread operator），主要用于复制对象的属性
-  }, []);
-
   const toggleDrivingCamera = useCallback(() => {
     setDrivingCameraMode((mode) => mode === "orbit" ? "cockpit" : "orbit");
   }, []);
@@ -318,8 +281,7 @@ function App() {
 
   useMusicController({
     isGameMode,
-    keyPressed,
-    wheelSpeed,
+    wheelSpeedRef,
     gameResult,
     isLoading,
     gameSessionKey: resetKey,
@@ -331,13 +293,32 @@ function App() {
 
   if (isLevelEditorOpen) {
     return (
-      <LevelEditor
-        onBack={handleExitEditor}
-        onPlay={handleStartCustomMap}
-        backLabel={
-          editorBackDestination === "official-game" ? "返回游戏" : "返回展厅"
+      <Suspense
+        fallback={
+          <div
+            style={{
+              width: "100vw",
+              height: "100vh",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "#16191d",
+              color: "#d8dee6",
+              fontSize: 15,
+            }}
+          >
+            正在加载关卡编辑器…
+          </div>
         }
-      />
+      >
+        <LevelEditor
+          onBack={handleExitEditor}
+          onPlay={handleStartCustomMap}
+          backLabel={
+            editorBackDestination === "official-game" ? "返回游戏" : "返回展厅"
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -352,10 +333,7 @@ function App() {
       }}
     >
       <Canvas
-        // style={{ position: "absolute", top: 0, left: 0, zIndex: 1 }}
-        // camera={{ position: xiangjiweizhi }}
-        // shadows={false}
-        dpr={[1, 2]} // 设置渲染分辨率，范围从1到2，适配高DPI屏幕
+        dpr={[1, 1.5]} // 限制高分屏渲染倍率上限，显著降低后处理像素填充压力
         shadows
         performance={{ min: 0.5 }} // 设置性能阈值
       >
@@ -364,142 +342,92 @@ function App() {
           args={[isGameMode ? "#1D1919" : "#323438"]}
         />
 
-        {/* 只有在游戏模式下才启用物理引擎 */}
-        <Physics paused={!isGameMode}>
-          {isGameMode ? (
-            // 游戏模式
-            <>
-              <GameCar
-                key={`car-${currentModel}-${resetKey}`} // 强制重置
-                currentModel={currentModel}
-                cameraMode={drivingCameraMode}
-                keyPressed={keyPressed}
-                enableSpaceJump={isSpaceJumpEnabled}
-                health={health} // 传递健康值
-                onCollision={handleCollision} // 传递碰撞处理
-                setWheelSpeed={syncWheelSpeed} // 使用同步函数更新
-                setChetoufangxiang={setChetoufangxiang}
-                carRBRef={gameCarRBRef} // 把 ref 传给 GameCar
-                carVisualRef={gameCarVisualRef}
-                initialPos={currentLevelConfig.initialPos}
-                initialRotY={currentLevelConfig.initialRotY}
-              />
-              {/* 副本里的车位、障碍物 */}
-              <ParkingLevel
-                key={`level-${resetKey}`} // 强制重置
-                currentModel={currentModel}
-                carRigidBodyRef={gameCarRBRef}
-                wheelSpeedRef={wheelSpeedRef}
-                levelIndex={levelIndex}
-                levelConfigOverride={customLevelConfig ?? undefined}
-                targetOnly={isCustomGame}
-                onExitGame={handleExitGame}
-                onObstacleCollision={() => handleCollision(0)} // 障碍车碰撞由 ParkingLevel 触发，伤害由 App 统一处理
-                onParked={handleParked} // 修正：现在 handleParked 接收参数
-                onInitTarget={(id) => setTargetSpotId(id)}
-              />
-            </>
-          ) : (
-            // 展示模式
+        {isGameMode ? (
+          <Suspense fallback={null}>
+            <GamePhysicsScene
+              currentModel={currentModel}
+              currentVehicle={currentVehicle}
+              drivingCameraMode={drivingCameraMode}
+              isSpaceJumpEnabled={isSpaceJumpEnabled}
+              health={health}
+              resetKey={resetKey}
+              levelIndex={levelIndex}
+              currentLevelConfig={currentLevelConfig}
+              customLevelConfig={customLevelConfig}
+              isCustomGame={isCustomGame}
+              showCockpitFeeds={showCockpitFeeds}
+              gameCarRBRef={gameCarRBRef}
+              gameCarVisualRef={gameCarVisualRef}
+              wheelSpeedRef={wheelSpeedRef}
+              mirrorViewports={mirrorViewports}
+              onCollision={handleCollision}
+              onSyncWheelSpeed={syncWheelSpeed}
+              onExitGame={handleExitGame}
+              onParked={handleParked}
+              onInitTarget={(id) => setTargetSpotId(id)}
+            />
+          </Suspense>
+        ) : (
+          <>
             <Car
               key={currentModel}
               currentModel={currentModel}
-              keyPressed={keyPressed}
               setIsLoading={setIsLoading}
               setLoadingProgress={setLoadingProgress}
-              setWheelSpeed={syncWheelSpeed} // 使用同步函数更新
-              setChetoufangxiang={setChetoufangxiang}
+              setWheelSpeed={syncWheelSpeed}
             />
-          )}
-
-          <group
-            ref={parentGroupRef} // 绑定 Ref，方便后续手动控制
-          ></group>
-        </Physics>
-
-        <Lights />
-
-        {/* 根据模式切换相机 */}
-        {isGameMode ? (
-          <GameCamera
-            key={`game-camera-${resetKey}`} // 重置关卡时重新对焦
-            carRBRef={gameCarRBRef}
-            carVisualRef={gameCarVisualRef}
-            initialPos={currentLevelConfig.initialPos}
-            initialRotY={currentLevelConfig.initialRotY}
-            currentModel={currentModel}
-            cameraMode={drivingCameraMode}
-          />
-        ) : (
-          <Camera
-            wheelSpeed={wheelSpeed}
-            currentModel={currentModel}
-            chetoufangxiang={chetoufangxiang}
-          />
-        )}
-
-        <BloomEffect />
-        {showCockpitFeeds && (
-          <>
-            <CockpitReverseDisplay
-              key={`reverse-display-${currentModel}-${resetKey}`}
-              vehicle={currentVehicle}
-              carVisualRef={gameCarVisualRef}
+            <Camera
               wheelSpeedRef={wheelSpeedRef}
-              reverseRequested={keyPressed.s && !keyPressed.w}
-            />
-            <CockpitMirrorViews
-              carVisualRef={gameCarVisualRef}
-              halfWidth={currentVehicle.footprint.halfWidth}
-              viewports={mirrorViewports}
+              currentModel={currentModel}
             />
           </>
         )}
+
+        <group ref={parentGroupRef} />
+        <Lights />
+        <BloomEffect />
         <Huangjing isGameMode={isGameMode} />
       </Canvas>
       {showCockpitFeeds && <CockpitMirrorOverlay viewports={mirrorViewports} />}
 
       {/* 游戏 UI - 移到 Canvas 外部，不受相机影响 */}
       {isGameMode && (
-        <GameHUD
-          wallet={wallet}
-          maxWallet={currentLevelConfig.wallet}
-          collisionCount={collisionCount}
-          difficultyStars={currentLevelConfig.difficultyStars}
-          winText={currentLevelConfig.winText}
-          loseText={currentLevelConfig.loseText}
-          winSubText={currentLevelConfig.winSubText}
-          loseSubText={currentLevelConfig.loseSubText}
-          timeLimitSec={currentLevelConfig.timeLimitSec}
-          targetSpotId={targetSpotId}
-          remainingTime={remainingTime}
-          currentLevelIndex={levelIndex}
-          maxUnlockedLevelIndex={maxUnlockedLevelIndex}
-          currentLevel={isCustomGame ? 1 : levelIndex + 1}
-          totalLevels={isCustomGame ? 1 : GAME_LEVELS.length}
-          gameResult={gameResult}
-          onRetry={() => resetGame()}
-          onNextLevel={handleNextLevel}
-          onExit={handleExitGame}
-          onSelectLevel={handleSelectLevel}
-          isLastLevel={isCustomGame || levelIndex === GAME_LEVELS.length - 1}
-          isCustomLevel={isCustomGame}
-        />
+        <Suspense fallback={null}>
+          <GameHUD
+            wallet={wallet}
+            maxWallet={currentLevelConfig.wallet}
+            collisionCount={collisionCount}
+            difficultyStars={currentLevelConfig.difficultyStars}
+            winText={currentLevelConfig.winText}
+            loseText={currentLevelConfig.loseText}
+            winSubText={currentLevelConfig.winSubText}
+            loseSubText={currentLevelConfig.loseSubText}
+            timeLimitSec={currentLevelConfig.timeLimitSec}
+            targetSpotId={targetSpotId}
+            currentLevelIndex={levelIndex}
+            maxUnlockedLevelIndex={maxUnlockedLevelIndex}
+            currentLevel={isCustomGame ? 1 : levelIndex + 1}
+            totalLevels={isCustomGame ? 1 : GAME_LEVELS.length}
+            gameResult={gameResult}
+            onRetry={() => resetGame()}
+            onNextLevel={handleNextLevel}
+            onExit={handleExitGame}
+            onSelectLevel={handleSelectLevel}
+            isLastLevel={isCustomGame || levelIndex === GAME_LEVELS.length - 1}
+            isCustomLevel={isCustomGame}
+          />
+        </Suspense>
       )}
 
       <Logo style={{ zIndex: 999 }} isGameMode={isGameMode} />
 
       {isGameMode ? (
         <ControlButtonsGame
-          keyPressed={keyPressed}
-          onKeyChange={handleKeyChange}
           enableSpaceJump={isSpaceJumpEnabled}
           style={{ zIndex: 1000 }}
         />
       ) : (
         <ControlButtons
-          keyPressed={keyPressed}
-          onKeyChange={handleKeyChange}
           style={{ zIndex: 1000 }}
         />
       )}
@@ -524,7 +452,7 @@ function App() {
       )}
       <ZhuanchangVideo currentModel={currentModel} />
       <SpeedMeter
-        wheelSpeed={wheelSpeed}
+        wheelSpeedRef={wheelSpeedRef}
         maxWheelSpeed={0.79} // 对应Car组件中的MAX_WHEEL_SPEED
         maxDisplaySpeed={120}
         style={{ zIndex: 1003 }}

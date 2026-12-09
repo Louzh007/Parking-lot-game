@@ -1,5 +1,6 @@
 import React from "react";
 import "./GameHUD.css";
+import { useGameTimerStore } from "../state";
 
 const POPUP_IMG = "./image/result_popup/";
 
@@ -22,7 +23,7 @@ interface GameHUDProps {
   /** 本关倒计时上限（秒），用于胜利结算「消耗时间」 */
   timeLimitSec: number;
   targetSpotId: string;
-  remainingTime: number;
+  remainingTime?: number;
   currentLevelIndex: number;
   maxUnlockedLevelIndex: number;
   currentLevel: number;
@@ -639,6 +640,36 @@ function ResultStatRow({
   );
 }
 
+function GameCountdown({
+  currentLevel,
+  remainingTimeProp,
+}: {
+  currentLevel: number;
+  remainingTimeProp?: number;
+}) {
+  const storeRemainingTime = useGameTimerStore((state) => state.remainingTime);
+  const remainingTime = remainingTimeProp ?? storeRemainingTime;
+  const timerState =
+    remainingTime <= 10 ? "critical" : remainingTime <= 20 ? "warning" : "normal";
+
+  return (
+    <div className={`game-hud-heading game-hud-timer--${timerState}`}>
+      <div className="game-hud-level">
+        <span>Level</span>
+        <strong>{currentLevel}</strong>
+      </div>
+      <span className="game-hud-divider" aria-hidden="true" />
+      <div
+        className="game-hud-timer"
+        role="timer"
+        aria-label={`剩余时间 ${formatMmSs(remainingTime)}`}
+      >
+        {formatMmSs(remainingTime)}
+      </div>
+    </div>
+  );
+}
+
 // =================================================================
 // --- 主组件：GameHUD ---
 // =================================================================
@@ -652,7 +683,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   loseSubText,
   timeLimitSec,
   targetSpotId,
-  remainingTime,
+  remainingTime: remainingTimeProp,
   currentLevelIndex,
   maxUnlockedLevelIndex,
   currentLevel,
@@ -665,22 +696,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   isLastLevel,
   isCustomLevel = false,
 }) => {
-  // The Figma variants are three states of one countdown, with white digits.
-  const timerState = remainingTime <= 10 ? "critical" : remainingTime <= 20 ? "warning" : "normal";
+  const resolvedResultRemainingTime =
+    remainingTimeProp ?? useGameTimerStore.getState().remainingTime;
 
   return (
     <>
       {!gameResult && (
         <>
-          <div className={`game-hud-heading game-hud-timer--${timerState}`}>
-            <div className="game-hud-level">
-              <span>Level</span>
-              <strong>{currentLevel}</strong>
-            </div>
-            <div className="game-hud-timer" role="timer" aria-label={`剩余时间 ${formatMmSs(remainingTime)}`}>
-              {formatMmSs(remainingTime)}
-            </div>
-          </div>
+          <GameCountdown
+            currentLevel={currentLevel}
+            remainingTimeProp={remainingTimeProp}
+          />
           <div className="game-hud-stats" aria-label="当前关卡信息">
             <div className="game-hud-stat"><span>目标</span><strong>{targetSpotId}</strong></div>
             <div className="game-hud-stat">
@@ -713,7 +739,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           winSubText={winSubText}
           loseSubText={loseSubText}
           timeLimitSec={timeLimitSec}
-          remainingTime={remainingTime}
+          remainingTime={resolvedResultRemainingTime}
           totalLevels={totalLevels}
           currentLevelIndex={currentLevelIndex}
           maxUnlockedLevelIndex={maxUnlockedLevelIndex}

@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 const GROUND_SIZE = 140;
@@ -110,7 +110,7 @@ const fragmentShader = `
     float value = 0.0;
     float amplitude = 0.5;
 
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
       value += amplitude * valueNoise(p);
       p = p * 2.03 + vec2(17.13, 9.27);
       amplitude *= 0.5;
@@ -164,6 +164,8 @@ const fragmentShader = `
   void main() {
     vec2 worldXZ = vWorldPosition.xz;
     float distanceToCamera = distance(worldXZ, uCameraXZ);
+    // 16m 以外 fade 为 0，直接早退跳过高开销的网格与多层 fbm 噪声计算
+    if (distanceToCamera >= 16.0) discard;
     float majorGridSize = ${GRID_UNIT * 6.0};
 
     float fineGrid = gridLine(worldXZ, ${GRID_UNIT}, ${FINE_GRID_LINE_WIDTH});
@@ -259,6 +261,12 @@ export default function ShowroomGround() {
       }),
     [],
   );
+
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
 
   useFrame((state) => {
     if (!meshRef.current) return;

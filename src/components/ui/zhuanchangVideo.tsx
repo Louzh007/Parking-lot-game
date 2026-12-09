@@ -40,7 +40,7 @@ export const ZhuanchangVideo = ({ currentModel }: ZhuanchangVideoProps) => {
         ref={videoRef}
         className="fullscreen-video"
         src={source}
-        preload="auto"
+        preload="metadata"
         playsInline
         onEnded={() => setIsShow(false)}
         onError={() => setIsShow(false)}
