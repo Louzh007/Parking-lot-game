@@ -17,7 +17,7 @@ import {
   Vector2,
   LoopOnce,
 } from "three";
-import { useApp } from "./state";
+import { useApp, useInputStore, runtimeVehicleState } from "./state";
 import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial"; // 导入自定义材质
 import * as THREE from "three";
 import { CarShadow } from "./CarShadow"; //导入阴影组件
@@ -32,20 +32,40 @@ import { VEHICLE_INTERACTIONS, getVehicleInteraction, playVehicleInteraction } f
 // }
 const Car = ({
   currentModel = "xiaomi su7-action3", // 默认模型
-  keyPressed, // 从props接收keyPressed，不再本地定义
+  keyPressed, // 可选：测试页面可传自定义按键，默认直接读 useInputStore
   setIsLoading,
   setLoadingProgress, // 默认空函数
-  setWheelSpeed = (speed) => {}, // 类型：(speed: number) => void
-  setChetoufangxiang,
+  setWheelSpeed, // 可选回调
+  setChetoufangxiang, // 可选回调
 }) => {
   const cloudOpacityRef = useRef(0); // 云朵初始透明度为 0
   const cloudGroupRef = useRef(null); // 引用云朵组
 
   const wheelSpeedRef = useRef(0); // 保留 ref 存储实时值（避免异步问题）
-  //速度状态记录上一次的速度（用于判断状态变化）
   // 记录车上一次位置，用于判断车辆是否移动
   const prevCarPosition = useRef(null);
   const tempVec3 = useRef(new THREE.Vector3()); // 预分配 Vector3 减少 GC
+  const upAxisRef = useRef(new THREE.Vector3(0, 1, 0));
+  const sideVecRef = useRef(new THREE.Vector3());
+  const turnCenterRef = useRef(new THREE.Vector3());
+  const relativePosRef = useRef(new THREE.Vector3());
+
+  const getActiveKeys = () => keyPressed ?? useInputStore.getState().keys;
+
+  const syncSpeed = (nextSpeed) => {
+    if (nextSpeed === wheelSpeedRef.current) return;
+    wheelSpeedRef.current = nextSpeed;
+    runtimeVehicleState.wheelSpeed = nextSpeed;
+    setWheelSpeed?.(nextSpeed);
+  };
+
+  useEffect(() => {
+    runtimeVehicleState.wheelSpeed = 0;
+    runtimeVehicleState.chetoufangxiang.set(1, 0, 0);
+    return () => {
+      runtimeVehicleState.wheelSpeed = 0;
+    };
+  }, [currentModel]);
 
   const { raycaster, camera } = useThree(); // 从 react-three-fiber 上下文获取 raycaster
   const [raycastEnabled, setRaycastEnabled] = useState(true); // 控制是否启用射线检测
@@ -186,8 +206,9 @@ const Car = ({
   useEffect(() => {
     if (!modelRef.current) return;
 
-    // 清空之前的引用,在开发模式下，React 会故意运行两次 useEffect 来帮助发现副作用问题。我去关闭了main.tsx里的StrictMode
+    // 清空之前的引用
     carbodyMaterialsRef.current = [];
+    const paintMaterialCache = new Map();
 
     // 新增：如果有旧模型，先恢复其原始材质（避免修改残留）
     if (modelRef.current) {
@@ -237,7 +258,6 @@ const Car = ({
       }
       if (node.name === "cheyuandian") {
         cheyuandian.current = node;
-        console.log(`找到车中心点节点: ${cheyuandian.current.name}`);
       }
 
       // 处理单个/多个材质的情况
@@ -262,9 +282,16 @@ const Car = ({
               ? [...node.material] // 多材质深拷贝
               : node.material.clone(); // 单材质克隆
           }
-          // 创建自定义材质实例（可继承原始材质属性）
-          // 传入基础材质，不直接在构造函数中设置颜色
-          const customPaint = new CarPaintMaterial(material);
+          // 按贴图属性复用同一辆车上的车漆实例，避免每个车身网格重复编译/并发动画
+          const cacheKey = `${material.aoMap?.uuid ?? ""}_${material.normalMap?.uuid ?? ""}`;
+          let customPaint = paintMaterialCache.get(cacheKey);
+          if (!customPaint) {
+            customPaint = new CarPaintMaterial(material, {
+              enableMicroDetail: true,
+            });
+            paintMaterialCache.set(cacheKey, customPaint);
+            carbodyMaterialsRef.current.push(customPaint);
+          }
 
           // 替换材质
           if (Array.isArray(node.material)) {
@@ -272,9 +299,6 @@ const Car = ({
           } else {
             node.material = customPaint;
           }
-
-          // 存储到数组中
-          carbodyMaterialsRef.current.push(customPaint);
         }
         // 捕获玻璃材质
         if (material.name === "Car_window") {
@@ -351,24 +375,37 @@ const Car = ({
     applyPaintColor(paint);
   }, [applyPaintColor, paint]); // 当前车型的车漆变化时更新
 
-  //3.2 汽车车尾灯材质变化
-  useEffect(() => {
+  //3.2 汽车车尾灯与大灯材质变化
+  const applyLights = useCallback((isBraking, isForward) => {
     if (backlightMaterialRef.current) {
-      if (keyPressed.s) {
-        backlightMaterialRef.current.color.set(1, 0, 0); // 基础颜色（白色）
-        backlightMaterialRef.current.emissive.set(1, 0, 0); // 红色 (r, g, b) 范围 0-1
+      if (isBraking) {
+        backlightMaterialRef.current.color.set(1, 0, 0);
+        backlightMaterialRef.current.emissive.set(1, 0, 0);
         backlightMaterialRef.current.emissiveIntensity = 50;
       } else {
-        backlightMaterialRef.current.color.set(1, 1, 1); // 基础颜色（白色）
-        backlightMaterialRef.current.emissive.set(1, 1, 1); // 白色
+        backlightMaterialRef.current.color.set(1, 1, 1);
+        backlightMaterialRef.current.emissive.set(1, 1, 1);
         backlightMaterialRef.current.emissiveIntensity = 0;
       }
-
     }
     if (dadengMaterialRef.current) {
-      dadengMaterialRef.current.emissiveIntensity = keyPressed.w ? 100 : 0;
+      dadengMaterialRef.current.emissiveIntensity = isForward ? 100 : 0;
     }
-  }, [keyPressed.s, keyPressed.w]); // 监听刹车和前进状态
+  }, []);
+
+  useEffect(() => {
+    if (keyPressed) {
+      applyLights(keyPressed.s, keyPressed.w);
+      return;
+    }
+    const { s, w } = useInputStore.getState().keys;
+    applyLights(s, w);
+    return useInputStore.subscribe((state, prevState) => {
+      if (state.keys.s !== prevState.keys.s || state.keys.w !== prevState.keys.w) {
+        applyLights(state.keys.s, state.keys.w);
+      }
+    });
+  }, [applyLights, keyPressed]);
 
   const setPartOpen = useCallback((key, open) => {
     const action = partActionsRef.current[key];
@@ -427,7 +464,7 @@ const Car = ({
     };
   }, [handleCarClick, handleMouseMove, setTip]);
 
-  function zidongguanmen() {
+  function zidongguanmen(activeKeys) {
     const wheelSpeed2 = wheelSpeedRef.current;
     if (Math.abs(wheelSpeed2) > 0.01) {
       for (const part of VEHICLE_INTERACTIONS) {
@@ -437,14 +474,14 @@ const Car = ({
       }
     }
     if (wheelSpeed2 > 0.35 && !weiyiOpen) setPartOpen("cheweiyi", true);
-    if (wheelSpeed2 < 0.35 && weiyiOpen && !keyPressed.w) setPartOpen("cheweiyi", false);
+    if (wheelSpeed2 < 0.35 && weiyiOpen && !activeKeys.w) setPartOpen("cheweiyi", false);
   }
 
   // --- 处理车轮转速 ---
 
   //这是车悬挂加速减速抬头压头的函数
   // 悬挂更新函数
-  function update_xuangua() {
+  function update_xuangua(activeKeys) {
     // 安全检查：如果车身父节点不存在，直接返回
     if (!carbodyParent.current) return;
 
@@ -456,7 +493,7 @@ const Car = ({
       Math.abs(wheelSpeedRef.current) >= MAX_WHEEL_SPEED - 0.01;
 
     // 1. 处理加速（W键）抬头逻辑
-    if (keyPressed.w && !atMaxSpeed) {
+    if (activeKeys.w && !atMaxSpeed) {
       // 逐步增加角度，不超过最大值（允许微小误差，解决浮点数精度问题）
       currentRotationz = Math.min(
         currentRotationz + xuanguajiasu,
@@ -464,7 +501,7 @@ const Car = ({
       );
     }
     // 2. 处理刹车（S键）压头逻辑
-    else if (keyPressed.s && !atMaxSpeed) {
+    else if (activeKeys.s && !atMaxSpeed) {
       // 逐步减小角度，不低于最小值
       currentRotationz = Math.max(
         currentRotationz - xuanguajiasu,
@@ -491,7 +528,7 @@ const Car = ({
   }
 
   //这是车悬挂左右转弯时车摆动的函数
-  function update_xuangua_zuoyou() {
+  function update_xuangua_zuoyou(activeKeys) {
     // 安全检查：如果车身父节点不存在，直接返回
     if (!carbodyParent.current) return;
 
@@ -502,7 +539,7 @@ const Car = ({
     // 从状态中获取当前角度（不能直接修改状态变量，用临时变量处理）
     let currentRotationx = carbodyRotationx.current;
     // 1. 处理左转（A）逻辑
-    if (keyPressed.a) {
+    if (activeKeys.a) {
       // 逐步增加角度，不超过最大值（允许微小误差，解决浮点数精度问题）
       currentRotationx = Math.min(
         currentRotationx + xuanguajiasuzuoyou,
@@ -510,7 +547,7 @@ const Car = ({
       );
     }
     // 2. 处理右转（D）逻辑
-    else if (keyPressed.d) {
+    else if (activeKeys.d) {
       // 逐步减小角度，不低于最小值
       currentRotationx = Math.max(
         currentRotationx - xuanguajiasuzuoyou,
@@ -561,55 +598,44 @@ const Car = ({
       mixerRef.current.update(delta / 2);
     }
 
+    const activeKeys = getActiveKeys();
+
     // 根据 W/S 键更新车轮转速
-    if (keyPressed.w) {
-      // 计算新转速
+    if (activeKeys.w && !activeKeys.s) {
       const newSpeed = Math.min(
         wheelSpeedRef.current + jiasudu,
         MAX_WHEEL_SPEED,
       );
-      wheelSpeedRef.current = newSpeed;
-      setWheelSpeed(newSpeed); // 关键：同步到 App 的 wheelSpeed 状态
-      // console.log("wheelSpeed:", wheelSpeedRef.current);
-    }
-    if (keyPressed.s) {
+      syncSpeed(newSpeed);
+    } else if (activeKeys.s && !activeKeys.w) {
       const newSpeed = Math.max(
         wheelSpeedRef.current - jiasudu,
         -MAX_WHEEL_SPEED,
       );
-      wheelSpeedRef.current = newSpeed;
-      setWheelSpeed(newSpeed); // 同步到 App
-    }
-    if (keyPressed.s && keyPressed.w) {
-      // 同时按下时急刹车
+      syncSpeed(newSpeed);
+    } else if (activeKeys.s && activeKeys.w) {
       const newSpeed = wheelSpeedRef.current * 0.9;
-      wheelSpeedRef.current = newSpeed;
-      // 转速接近 0 时强制归 0，避免微小值干扰
       const finalSpeed = Math.abs(newSpeed) < 0.01 ? 0 : newSpeed;
-      wheelSpeedRef.current = finalSpeed;
-      setWheelSpeed(finalSpeed); // 同步到 App
-    }
-    if (!keyPressed.s && !keyPressed.w) {
-      // 没按键时减速
+      syncSpeed(finalSpeed);
+    } else if (wheelSpeedRef.current !== 0) {
       const newSpeed = wheelSpeedRef.current * friction;
-      wheelSpeedRef.current = newSpeed;
-      // 转速接近 0 时强制归 0，避免微小值干扰
       const finalSpeed = Math.abs(newSpeed) < 0.01 ? 0 : newSpeed;
-      wheelSpeedRef.current = finalSpeed;
-      setWheelSpeed(finalSpeed); // 同步到 App
+      syncSpeed(finalSpeed);
     }
 
     // --- 旋转轮胎 ---
-    Object.values(wheelRefs).forEach((wheel) => {
-      if (wheel.current) {
-        wheel.current.rotation.z -= wheelSpeedRef.current; // 轮胎绕 z 轴旋转（根据模型朝向调整轴）
-      }
-    });
+    if (wheelSpeedRef.current !== 0) {
+      Object.values(wheelRefs).forEach((wheel) => {
+        if (wheel.current) {
+          wheel.current.rotation.z -= wheelSpeedRef.current; // 轮胎绕 z 轴旋转（根据模型朝向调整轴）
+        }
+      });
+    }
 
     // --- 处理转向 ---
 
     // 如果按下了 A 键（左转）
-    if (keyPressed.a) {
+    if (activeKeys.a) {
       zuoqianlunParent.current.rotation.y += TURN_ANGLE;
       zuoqianlunParent.current.rotation.y = Math.min(
         zuoqianlunParent.current.rotation.y,
@@ -622,7 +648,7 @@ const Car = ({
       );
     }
     // 如果按下了 D 键（右转）
-    if (keyPressed.d) {
+    if (activeKeys.d) {
       zuoqianlunParent.current.rotation.y -= TURN_ANGLE;
       zuoqianlunParent.current.rotation.y = Math.max(
         zuoqianlunParent.current.rotation.y,
@@ -636,7 +662,7 @@ const Car = ({
     }
 
     // 松开转向键后轮胎自动回正
-    if ((!keyPressed.a && !keyPressed.d) || (keyPressed.a && keyPressed.d)) {
+    if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
       zuoqianlunParent.current.rotation.y *= 0.9;
       youqianlunParent.current.rotation.y *= 0.9;
 
@@ -700,60 +726,52 @@ const Car = ({
     // console.log("qianhoufangxiang:", qianhoufangxiang);
     const chetoufangxiang = getForwardqianhoufangxiang(
       carParent.current.rotation.y,
-    ).clone(); // 车身当前前进方向
+    );
 
-    // 6.2调用 App 传来的函数，将最新车头方向传递给 App
+    runtimeVehicleState.chetoufangxiang.copy(chetoufangxiang);
     if (setChetoufangxiang) {
-      setChetoufangxiang(chetoufangxiang);
+      setChetoufangxiang(chetoufangxiang.clone());
     }
 
     if (Math.abs(zhuanxiangjiao) < 0.01) {
-      // 轮胎滚动的距离
       const moveDistance = wheelSpeedRef.current * WHEEL_RADIUS;
-      // 应用位移
-      carParent.current.position.add(
-        chetoufangxiang.multiplyScalar(moveDistance),
-      );
+      carParent.current.position.addScaledVector(chetoufangxiang, moveDistance);
     } else {
-      const wspeed = zuoyoufangxiang * wheelSpeedRef.current; // 轮胎转速（正负表示前进或倒车）
+      const wspeed = zuoyoufangxiang * wheelSpeedRef.current;
       const moveDistance = wspeed * WHEEL_RADIUS;
-      // 真实物理公式：转弯半径 = 轴距 / tan(前轮转向角)
       turnRadius = zhouju / Math.tan(Math.abs(zhuanxiangjiao));
 
-      // 6.3 计算车身旋转角度（弧长公式：弧长 = 半径 × 弧度 → 弧度 = 弧长 / 半径）
-      const turnAngle = moveDistance / turnRadius; // moveDistance有正负值
+      const turnAngle = moveDistance / turnRadius;
 
-      // 6.4 计算转弯中心位置（车身绕这个点旋转）
-      const side = chetoufangxiang
-        .clone()
-        .cross(new Vector3(0, zuoyoufangxiang, 0)) //叉乘，右手法则
-        .normalize(); // 垂直前进方向（向左为正）
-      // 转弯中心 = 车身位置 + 垂直方向 × 转弯半径 × 运动方向（倒车时中心在另一侧）
-      const turnCenter = carParent.current.position
-        .clone()
-        .add(side.multiplyScalar(turnRadius));
+      const side = sideVecRef.current
+        .copy(chetoufangxiang)
+        .cross(upAxisRef.current)
+        .multiplyScalar(zuoyoufangxiang || 1)
+        .normalize();
+      const turnCenter = turnCenterRef.current
+        .copy(carParent.current.position)
+        .addScaledVector(side, turnRadius);
 
-      // 6.5 绕转弯中心旋转车身（同步更新位置和旋转）
-      // 步骤：1. 车身位置相对转弯中心偏移 → 2. 偏移向量绕Y轴旋转 → 3. 加回转弯中心得到新位置
-      const relativePos = carParent.current.position.clone().sub(turnCenter); // 相对转弯中心的向量
-      //  x.applyAxisAngle(n,m)将当前向量x绕一个 ​自定义轴n,旋转指定的 ​弧度角度m，将得到的向量offset绕y轴旋转指定角度
+      const relativePos = relativePosRef.current
+        .copy(carParent.current.position)
+        .sub(turnCenter);
 
-      relativePos.applyAxisAngle(new Vector3(0, 1, 0), -1 * turnAngle); // 绕Y轴旋转turnAngle
-      carParent.current.position.copy(turnCenter.add(relativePos)); // 更新新位置
+      relativePos.applyAxisAngle(upAxisRef.current, -turnAngle);
+      carParent.current.position.copy(turnCenter).add(relativePos);
 
-      carParent.current.rotation.y += turnAngle; // 更新车身偏航角
+      carParent.current.rotation.y += turnAngle;
     }
 
     // --------------------------
     // 车自动关门函数
     // --------------------------
-    zidongguanmen();
+    zidongguanmen(activeKeys);
 
     // --------------------------
     // 车身悬挂逻辑
     // --------------------------
-    update_xuangua(); // 调用悬挂函数（上面定义的）
-    update_xuangua_zuoyou(); // 调用悬挂左右摆动函数
+    update_xuangua(activeKeys); // 调用悬挂函数（上面定义的）
+    update_xuangua_zuoyou(activeKeys); // 调用悬挂左右摆动函数
   });
 
   return (

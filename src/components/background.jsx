@@ -1,6 +1,52 @@
-import { useRef, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
+
+const waveVertexShader = /* glsl */ `
+  uniform float uRadius;
+  uniform float uWaveWidth;
+  uniform float uSize;
+  uniform float uPointSize;
+
+  varying float vStrength;
+
+  void main() {
+    float dist = length(position.xz);
+    float distFromWave = abs(dist - uRadius);
+    float alpha = 0.0;
+    if (distFromWave < uWaveWidth) {
+      alpha = clamp(1.0 - distFromWave / uWaveWidth, 0.0, 1.0);
+    }
+    float radialFade = max(0.0, 1.0 - dist / uSize);
+    vStrength = alpha * radialFade;
+
+    gl_PointSize = uPointSize;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const waveFragmentShader = /* glsl */ `
+  uniform vec3 uColor;
+  uniform sampler2D uMap;
+
+  varying float vStrength;
+
+  void main() {
+    if (vStrength <= 0.005) discard;
+    vec4 tex = texture2D(uMap, gl_PointCoord);
+    float alpha = tex.a * vStrength;
+    if (alpha < 0.1) discard;
+    gl_FragColor = vec4(uColor * vStrength * tex.rgb, alpha);
+  }
+`;
+
+function toThreeColor(color, target) {
+  if (Array.isArray(color)) {
+    target.setRGB(color[0] ?? 1, color[1] ?? 1, color[2] ?? 1);
+  } else {
+    target.set(color);
+  }
+}
 
 function ParticleWaveGround({
   size = 5, // 地面大小,一半的尺寸
@@ -9,12 +55,7 @@ function ParticleWaveGround({
   waveKuandu = 0.5, // 波纹宽度半径
   color = [0.3, 0.8, 1.0],
 }) {
-  const particlesRef = useRef(null);
-  const waveRef = useRef({
-    radius: 0,
-    center: new THREE.Vector2(0, 0),
-    time: 0, // 添加时间追踪
-  });
+  const waveTimeRef = useRef(0);
 
   // 创建简单的白色圆形纹理
   const texture = useMemo(() => {
@@ -25,140 +66,100 @@ function ParticleWaveGround({
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    // 创建简单的白色圆形
-    ctx.fillStyle = "rgba(255, 255, 255, 1)"; // 纯白色
+    ctx.fillStyle = "rgba(255, 255, 255, 1)";
     ctx.beginPath();
-    ctx.arc(32, 32, 30, 0, Math.PI * 2); // 稍微小一点，留点边距
+    ctx.arc(32, 32, 30, 0, Math.PI * 2);
     ctx.fill();
 
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.needsUpdate = true;
-    return texture;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
   }, []);
 
-  // 生成均匀排列的粒子
-  const { positions, colors, particleCount } = useMemo(() => {
+  // 生成均匀排列的粒子（静态位置，不再每帧在 CPU 重写顶点颜色）
+  const { positions, particleCount } = useMemo(() => {
     const countX = Math.floor((size * 2) / particleSpacing) + 1;
     const countZ = Math.floor((size * 2) / particleSpacing) + 1;
     const totalCount = countX * countZ;
-
     const positions = new Float32Array(totalCount * 3);
-    // Start dark; vertex colors carry only the wave's brightness.
-    // The material supplies the current paint tint without rebuilding the grid.
-    const colors = new Float32Array(totalCount * 3);
 
     let index = 0;
-
     for (let z = 0; z < countZ; z++) {
       for (let x = 0; x < countX; x++) {
-        const xPos = -size + x * particleSpacing;
-        const zPos = -size + z * particleSpacing;
-
-        positions[index * 3] = xPos;
+        positions[index * 3] = -size + x * particleSpacing;
         positions[index * 3 + 1] = 0;
-        positions[index * 3 + 2] = zPos;
-
+        positions[index * 3 + 2] = -size + z * particleSpacing;
         index++;
       }
     }
 
-    return { positions, colors, particleCount: totalCount };
+    return { positions, particleCount: totalCount };
   }, [size, particleSpacing]);
 
-  // 处理波纹动画
-  useFrame((state, delta) => {
-    // 安全检查：确保粒子已经初始化
-    if (!particlesRef.current) return;
+  const material = useMemo(() => {
+    const initialColor = new THREE.Color();
+    toThreeColor(color, initialColor);
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uRadius: { value: 0 },
+        uWaveWidth: { value: waveKuandu },
+        uSize: { value: size },
+        uPointSize: { value: 3.0 },
+        uColor: { value: initialColor },
+        uMap: { value: texture },
+      },
+      vertexShader: waveVertexShader,
+      fragmentShader: waveFragmentShader,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    // color 与波纹参数在下方 useEffect 中同步，避免重建 shader
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [texture]);
 
-    const particles = particlesRef.current;
-    const geometry = particles.geometry;
+  useEffect(() => {
+    toThreeColor(color, material.uniforms.uColor.value);
+  }, [color, material]);
 
-    // 检查几何体是否存在
-    if (!geometry) return;
+  useEffect(() => {
+    material.uniforms.uWaveWidth.value = waveKuandu;
+    material.uniforms.uSize.value = size;
+  }, [material, waveKuandu, size]);
 
-    // 在 R3F 中，需要直接访问 BufferGeometry 的属性
-    const colorAttribute = geometry.getAttribute("color");
-    const positionAttribute = geometry.getAttribute("position");
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
 
-    // 检查属性是否存在
-    if (!colorAttribute || !positionAttribute) return;
+  useEffect(() => {
+    return () => {
+      texture?.dispose();
+    };
+  }, [texture]);
 
-    // 更新时间
-    waveRef.current.time += delta;
+  const maxRadius = size * Math.SQRT2;
+  const loopLength = maxRadius * 2 + waveKuandu * 2;
 
-    // 计算波纹半径（使用正弦波让波纹连续循环）
-    const maxRadius = size * Math.sqrt(2); // 正方形对角线长度,边长的一半为 size
-    waveRef.current.radius =
-      (waveRef.current.time * waveSpeed * 10) %
-      (maxRadius * 2 + waveKuandu * 2);
-    //（%）是取模运算，让其在 0-（值）内循环，通过增加括号内的值，可以延长每个循环的间隔
-
-    // 更新波纹的中心和半径
-    const center = waveRef.current.center;
-    const radius = waveRef.current.radius;
-
-    for (let i = 0; i < particleCount; i++) {
-      // 获取粒子位置（使用正确的访问方式）
-      const x = positionAttribute.getX(i);
-      const z = positionAttribute.getZ(i);
-
-      // 计算与波纹中心的距离
-      const distance = Math.sqrt(
-        Math.pow(x - center.x, 2) + Math.pow(z - center.y, 2)
-      );
-
-      // 检查粒子是否在波纹环内
-      const distanceFromWave = Math.abs(distance - radius);
-      const inWave = distanceFromWave < waveKuandu;
-
-      // 创建平滑的强度过渡（在波纹中心的 alpha 为 1，在波纹边缘的 alpha 为 0）
-      let alpha = 0;
-      //越接近外围，越透明
-      let juli = 0;
-      if (inWave) {
-        //  使用距离计算平滑强度（距离波纹中心越近越亮）
-        alpha = 1 - distanceFromWave / waveKuandu;
-        alpha = Math.max(0, Math.min(1, alpha)); // 限制在0-1范围
-      }
-      juli = Math.max(0, 1 - distance / size);
-
-      // 通过颜色的alpha通道控制透明度（使用RGBA）
-      // 如果不在波纹中，设置为完全透明
-
-      const strength = alpha * juli;
-      colorAttribute.setXYZ(i, strength, strength, strength);
-    }
-
-    colorAttribute.needsUpdate = true;
+  useFrame((_, delta) => {
+    waveTimeRef.current += delta;
+    material.uniforms.uRadius.value =
+      (waveTimeRef.current * waveSpeed * 10) % loopLength;
   });
 
   return (
-    <points ref={particlesRef}>
+    <points>
       <bufferGeometry>
         <bufferAttribute
           attach="attributes-position"
           count={particleCount}
           array={positions}
           itemSize={3}
-        />
-        <bufferAttribute
-          attach="attributes-color"
-          count={particleCount}
-          array={colors}
-          itemSize={3}
+          args={[positions, 3, false]}
         />
       </bufferGeometry>
-      <pointsMaterial
-        color={color}
-        map={texture}
-        size={3}
-        alphaTest={0.1}
-        transparent={true}
-        vertexColors={true}
-        depthWrite={false}
-        sizeAttenuation={false}
-        blending={THREE.AdditiveBlending} // 添加发光效果
-      />
+      <primitive object={material} attach="material" />
     </points>
   );
 }

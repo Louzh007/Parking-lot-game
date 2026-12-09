@@ -16,7 +16,7 @@ import React, {
   useRef,
 } from "react";
 import { useFrame } from "@react-three/fiber";
-import { RigidBody, CuboidCollider } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, type RapierRigidBody } from "@react-three/rapier";
 import { Text, useGLTF, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import {
@@ -37,6 +37,43 @@ import BezierRoad from "./parking/BezierRoad";
 const EPS = 1e-3;
 /** 车位旋转转四元数时复用，避免每帧 new Euler */
 const _spotEulerForParking = new THREE.Euler();
+
+/** 共享几何体与材质，减少大量车位/障碍车/墙体的重复显存分配与状态切换 */
+const UNIT_BOX_GEOMETRY = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_PLANE_GEOMETRY = new THREE.PlaneGeometry(1, 1);
+const SPOT_LINE_MATERIAL = new THREE.MeshStandardMaterial({ color: "white" });
+const SPOT_TARGET_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#00ff00",
+  transparent: true,
+  opacity: 0.3,
+});
+const SPOT_WHEEL_STOP_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#fdfd33",
+});
+const WALL_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#a0a0a0",
+  roughness: 0.5,
+  metalness: 0.2,
+});
+const PARKED_CAR_DEFAULT_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#ffffff",
+  metalness: 0.3,
+  roughness: 0.7,
+});
+const PARKED_CAR_HIT_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#ff2200",
+  emissive: "#ff0000",
+  emissiveIntensity: 1.5,
+  metalness: 0.3,
+  roughness: 0.7,
+});
+const PROP_HIT_MATERIAL = new THREE.MeshStandardMaterial({
+  color: "#ff2200",
+  emissive: "#ff0000",
+  emissiveIntensity: 1.2,
+  roughness: 0.6,
+});
+const DEBUG_PARKED_CAR_COLLIDER = false;
 
 /** 世界坐标下四角是否全部落在车位局部 XZ 矩形内（含边界；Y 不参与，只看平面停车） */
 function carCornersFullyInsideSpot(
@@ -103,7 +140,7 @@ const CAR_CONFIGS = [
 // =================================================================
 interface ParkingLevelProps {
   currentModel?: string;
-  carRigidBodyRef: React.RefObject<any>;
+  carRigidBodyRef: React.RefObject<RapierRigidBody | null>;
   wheelSpeedRef: React.RefObject<number>;
   levelIndex: number; // 改为必填，用于回调
   onExitGame: () => void;
@@ -140,27 +177,39 @@ const ParkingSpotLines = ({
   return (
     <group position={position} rotation={rotation}>
       {/* 前边线（局部 +Z 方向一端） */}
-      <mesh position={[0, lineHeight / 2, spotDepth / 2]} receiveShadow>
-        <boxGeometry args={[spotWidth + 0.1, lineHeight, lineWidth]} />
-        <meshStandardMaterial color="white" />
-      </mesh>
+      <mesh
+        position={[0, lineHeight / 2, spotDepth / 2]}
+        scale={[spotWidth + 0.1, lineHeight, lineWidth]}
+        geometry={UNIT_BOX_GEOMETRY}
+        material={SPOT_LINE_MATERIAL}
+        receiveShadow
+      />
       {/* 左右侧边线 */}
-      <mesh position={[-spotWidth / 2, lineHeight / 2, 0]} receiveShadow>
-        <boxGeometry args={[lineWidth, lineHeight, spotDepth]} />
-        <meshStandardMaterial color="white" />
-      </mesh>
-      <mesh position={[spotWidth / 2, lineHeight / 2, 0]} receiveShadow>
-        <boxGeometry args={[lineWidth, lineHeight, spotDepth]} />
-        <meshStandardMaterial color="white" />
-      </mesh>
+      <mesh
+        position={[-spotWidth / 2, lineHeight / 2, 0]}
+        scale={[lineWidth, lineHeight, spotDepth]}
+        geometry={UNIT_BOX_GEOMETRY}
+        material={SPOT_LINE_MATERIAL}
+        receiveShadow
+      />
+      <mesh
+        position={[spotWidth / 2, lineHeight / 2, 0]}
+        scale={[lineWidth, lineHeight, spotDepth]}
+        geometry={UNIT_BOX_GEOMETRY}
+        material={SPOT_LINE_MATERIAL}
+        receiveShadow
+      />
 
       {/* 目标空位：半透明绿，方便辨认 */}
       {isTarget && (
         <>
-          <mesh position={[0, 0.01, -0.2]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[spotWidth / 1.2, spotDepth / 3]} />
-            <meshStandardMaterial color="#00ff00" transparent opacity={0.3} />
-          </mesh>
+          <mesh
+            position={[0, 0.01, -0.2]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[spotWidth / 1.2, spotDepth / 3, 1]}
+            geometry={UNIT_PLANE_GEOMETRY}
+            material={SPOT_TARGET_MATERIAL}
+          />
           <Text
             position={[0, 0.015, -0.2]}
             rotation={[-Math.PI / 2, 0, 0]}
@@ -189,10 +238,12 @@ const ParkingSpotLines = ({
       </Text>
 
       {/* 后边挡轮条（黄色） */}
-      <mesh position={[0, 0, -spotDepth / 2 + 0.2]}>
-        <boxGeometry args={[spotWidth - 0.4, 0.06, 0.06]} />
-        <meshStandardMaterial color="#fdfd33" />
-      </mesh>
+      <mesh
+        position={[0, 0, -spotDepth / 2 + 0.2]}
+        scale={[spotWidth - 0.4, 0.06, 0.06]}
+        geometry={UNIT_BOX_GEOMETRY}
+        material={SPOT_WHEEL_STOP_MATERIAL}
+      />
     </group>
   );
 };
@@ -211,9 +262,10 @@ const ParkedCar = ({
   modelIndex: number;
   onCollision: () => void;
 }) => {
-  const { scene } = useGLTF("./models/qichebaimo.glb");
+  const { scene } = useGLTF("./models-compressed/qichebaimo.glb", "./draco/");
   const config = CAR_CONFIGS[modelIndex % 4];
-  const materialsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const meshesRef = useRef<THREE.Mesh[]>([]);
+  const resetTimerRef = useRef<number | null>(null);
 
   const clonedCar = useMemo(() => {
     const carNode = scene.getObjectByName(config.modelName);
@@ -224,42 +276,45 @@ const ParkedCar = ({
         const mesh = child as THREE.Mesh;
         mesh.castShadow = true;
         mesh.receiveShadow = true;
-        mesh.material = new THREE.MeshStandardMaterial({
-          color: "#ffffff",
-          metalness: 0.3,
-          roughness: 0.7,
-        });
+        mesh.material = PARKED_CAR_DEFAULT_MATERIAL;
       }
     });
     return clone;
-  }, [config.modelName]);
+  }, [config.modelName, scene]);
 
   useEffect(() => {
     if (!clonedCar) return;
-    materialsRef.current = [];
+    const meshes: THREE.Mesh[] = [];
     clonedCar.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
-        const mat = (child as THREE.Mesh)
-          .material as THREE.MeshStandardMaterial;
-        if (mat) materialsRef.current.push(mat);
+        meshes.push(child as THREE.Mesh);
       }
     });
+    meshesRef.current = meshes;
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
+      }
+      meshes.forEach((mesh) => {
+        mesh.material = PARKED_CAR_DEFAULT_MATERIAL;
+      });
+    };
   }, [clonedCar]);
 
   const handleCollision = useCallback(() => {
     onCollision();
-    // 变红 + 发光
-    materialsRef.current.forEach((mat) => {
-      mat.color.set("#ff2200");
-      mat.emissive.set("#ff0000");
-      mat.emissiveIntensity = 1.5;
+    meshesRef.current.forEach((mesh) => {
+      mesh.material = PARKED_CAR_HIT_MATERIAL;
     });
-    setTimeout(() => {
-      materialsRef.current.forEach((mat) => {
-        mat.color.set("#ffffff");
-        mat.emissive.set("#000000");
-        mat.emissiveIntensity = 0;
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(() => {
+      meshesRef.current.forEach((mesh) => {
+        mesh.material = PARKED_CAR_DEFAULT_MATERIAL;
       });
+      resetTimerRef.current = null;
     }, 400);
   }, [onCollision]);
 
@@ -287,28 +342,29 @@ const ParkedCar = ({
           rotation={[0, -Math.PI / 2, 0]}
         />
       </group>
-      {/* 调试框 */}
-      <mesh position={[0, config.colliderSize[1], 0]}>
-        <boxGeometry
-          args={[
-            config.colliderSize[0] * 2,
-            config.colliderSize[1] * 2,
-            config.colliderSize[2] * 2,
-          ]}
-        />
-        <meshStandardMaterial
-          color="#ff7b16"
-          transparent
-          opacity={0}
-          wireframe
-        />
-      </mesh>
+      {DEBUG_PARKED_CAR_COLLIDER && (
+        <mesh position={[0, config.colliderSize[1], 0]}>
+          <boxGeometry
+            args={[
+              config.colliderSize[0] * 2,
+              config.colliderSize[1] * 2,
+              config.colliderSize[2] * 2,
+            ]}
+          />
+          <meshStandardMaterial
+            color="#ff7b16"
+            transparent
+            opacity={0.35}
+            wireframe
+          />
+        </mesh>
+      )}
     </RigidBody>
   );
 };
 
 // =================================================================
-// --- 墙体障碍物（不可移动）---
+// --- 墙体障碍物（保留动态物理碰撞推挤反馈）---
 // =================================================================
 const Wall = ({
   position,
@@ -323,20 +379,23 @@ const Wall = ({
 }) => {
   return (
     <RigidBody
-      type="dynamic" // 改为 dynamic，让其能与 kinematic 碰撞
+      type="dynamic" // 保留 dynamic，让墙体具备真实的物理碰撞反馈
       position={position}
       rotation={rotation}
       onCollisionEnter={onCollision}
       friction={1}
       restitution={0.2}
-      mass={5000} // 设置极大质量，模拟墙体
-      linearDamping={0.9} // 极大的线性阻尼，使其撞了也几乎不动
-      angularDamping={0.9} // 极大的角阻尼
+      mass={5000} // 极大质量，撞击时有轻微阻力反馈
+      linearDamping={0.9}
+      angularDamping={0.9}
     >
-      <mesh castShadow receiveShadow>
-        <boxGeometry args={args} />
-        <meshStandardMaterial color="#a0a0a0" roughness={0.5} metalness={0.2} />
-      </mesh>
+      <mesh
+        scale={args}
+        geometry={UNIT_BOX_GEOMETRY}
+        material={WALL_MATERIAL}
+        castShadow
+        receiveShadow
+      />
       <CuboidCollider args={[args[0] / 2, args[1] / 2, args[2] / 2]} />
     </RigidBody>
   );
@@ -387,7 +446,9 @@ const PropObstacleItem = ({
 }) => {
   const path = PROP_MODEL_PATH[config.kind];
   const { scene } = useGLTF(path);
-  const materialsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const meshMaterialsRef = useRef<
+    Array<{ mesh: THREE.Mesh; original: THREE.Material | THREE.Material[] }>
+  >([]);
   const resetTimerRef = useRef<number | null>(null);
   const scale = config.scale ?? 1;
   const rotation = config.rotation ?? [0, 0, 0];
@@ -412,48 +473,43 @@ const PropObstacleItem = ({
   }, [scene]);
 
   useEffect(() => {
-    materialsRef.current = [];
+    const entries: Array<{
+      mesh: THREE.Mesh;
+      original: THREE.Material | THREE.Material[];
+    }> = [];
     visual.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
-        const mat = (child as THREE.Mesh).material;
-        if (Array.isArray(mat)) {
-          mat.forEach((m) => {
-            if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-              materialsRef.current.push(m as THREE.MeshStandardMaterial);
-            }
-          });
-        } else if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          materialsRef.current.push(mat as THREE.MeshStandardMaterial);
-        }
+        const mesh = child as THREE.Mesh;
+        entries.push({ mesh, original: mesh.material });
       }
     });
-  }, [visual]);
+    meshMaterialsRef.current = entries;
 
-  useEffect(() => {
     return () => {
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current);
+        resetTimerRef.current = null;
       }
+      entries.forEach(({ mesh, original }) => {
+        mesh.material = original;
+      });
     };
-  }, []);
+  }, [visual]);
 
   const handleCollision = useCallback(() => {
     onCollision();
 
-    materialsRef.current.forEach((mat) => {
-      mat.color.set("#ff2200");
-      mat.emissive.set("#ff0000");
-      mat.emissiveIntensity = 1.2;
+    // 仅临时切换当前道具实例的材质，避免污染同款共享材质导致全场同款一起变红
+    meshMaterialsRef.current.forEach(({ mesh }) => {
+      mesh.material = PROP_HIT_MATERIAL;
     });
 
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
     }
     resetTimerRef.current = window.setTimeout(() => {
-      materialsRef.current.forEach((mat) => {
-        mat.color.set("#ffffff");
-        mat.emissive.set("#000000");
-        mat.emissiveIntensity = 0;
+      meshMaterialsRef.current.forEach(({ mesh, original }) => {
+        mesh.material = original;
       });
       resetTimerRef.current = null;
     }, 400);

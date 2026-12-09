@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { Vector3 } from "three";
 
 import { getVehicleConfig } from "../config/vehicles";
+import { GAME_LEVELS } from "../config/gameLevels";
 
 // export const CAMERAS = ["Side", "Closeup", "Front", "Top", "Rear "];
 
@@ -15,6 +16,60 @@ export const CAMERA_VIEWS = [
 ];
 
 export const CAMERAS = CAMERA_VIEWS.map((view) => view.name);
+
+export interface KeyPressedState {
+  w: boolean;
+  a: boolean;
+  s: boolean;
+  d: boolean;
+  space: boolean;
+}
+
+const INITIAL_KEYS: KeyPressedState = {
+  w: false,
+  a: false,
+  s: false,
+  d: false,
+  space: false,
+};
+
+interface InputStoreState {
+  keys: KeyPressedState;
+  setKey: (key: keyof KeyPressedState, isPressed: boolean) => void;
+  resetKeys: () => void;
+}
+
+/** 高频按键输入 store，避免放在 App 顶层引起整个 3D 场景树重渲染 */
+export const useInputStore = create<InputStoreState>((set) => ({
+  keys: { ...INITIAL_KEYS },
+  setKey: (key, isPressed) =>
+    set((state) => {
+      if (state.keys[key] === isPressed) return state;
+      return { keys: { ...state.keys, [key]: isPressed } };
+    }),
+  resetKeys: () => set({ keys: { ...INITIAL_KEYS } }),
+}));
+
+/** 高频瞬态运动状态（每帧读写，不触发 React 重渲染） */
+export const runtimeVehicleState = {
+  wheelSpeed: 0,
+  chetoufangxiang: new Vector3(1, 0, 0),
+};
+
+interface GameTimerStoreState {
+  remainingTime: number;
+  setRemainingTime: (time: number | ((prev: number) => number)) => void;
+}
+
+/** 关卡倒计时独立 store，防止每秒刷新导致 App 与 Canvas 重渲染 */
+export const useGameTimerStore = create<GameTimerStoreState>((set) => ({
+  remainingTime: GAME_LEVELS[0].timeLimitSec,
+  setRemainingTime: (time) =>
+    set((state) => ({
+      remainingTime:
+        typeof time === "function" ? time(state.remainingTime) : time,
+    })),
+}));
 
 interface TipState {
   visible: boolean; // 是否显示

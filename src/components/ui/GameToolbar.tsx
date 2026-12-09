@@ -47,32 +47,39 @@ export default function GameToolbar({ currentModel, onSelectModel, onExit, exitL
       <button type="button" className="game-toolbar-button" onClick={onExit} aria-label={exitLabel} title={exitLabel}>
         <img src="/image/arrow-left-s-line.svg" alt="" /><span>返回</span>
       </button>
+      <span className="game-toolbar-divider" aria-hidden="true" />
       {onOpenEditor && (
-        <button type="button" className="game-toolbar-button game-toolbar-button--custom" onClick={onOpenEditor} aria-label="自定义地图">
-          <img src="/image/parking-box-line.svg" alt="" /><span>自定义</span>
-        </button>
+        <>
+          <button type="button" className="game-toolbar-button game-toolbar-button--custom" onClick={onOpenEditor} aria-label="自定义地图">
+            <img src="/image/parking-box-line.svg" alt="" /><span>自定义</span>
+          </button>
+          <span className="game-toolbar-divider" aria-hidden="true" />
+        </>
       )}
       {onToggleCamera && (
-        <button
-          type="button"
-          className="game-toolbar-button game-toolbar-button--camera"
-          onClick={(event) => {
-            onToggleCamera();
-            // Return WASD to driving after a pointer click; preserve keyboard navigation.
-            if (event.detail > 0) event.currentTarget.blur();
-          }}
-          aria-label={cameraMode === "cockpit" ? "切换到车外视角（V）" : "切换到车内视角（V）"}
-          title={cameraMode === "cockpit" ? "切换到车外视角（V）" : "切换到车内视角（V）"}
-          aria-pressed={cameraMode === "cockpit"}
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <circle cx="12" cy="12" r="2.5" />
-            <path d="m3.5 9.5 6.1 1.7m10.9-1.7-6.1 1.7M12 14.5V21" />
-          </svg>
-          <span>{cameraMode === "cockpit" ? "车内视角" : "车外视角"}</span>
-          <kbd aria-hidden="true">V</kbd>
-        </button>
+        <>
+          <button
+            type="button"
+            className="game-toolbar-button game-toolbar-button--camera"
+            onClick={(event) => {
+              onToggleCamera();
+              // Return WASD to driving after a pointer click; preserve keyboard navigation.
+              if (event.detail > 0) event.currentTarget.blur();
+            }}
+            aria-label={cameraMode === "cockpit" ? "切换到车外视角（V）" : "切换到车内视角（V）"}
+            title={cameraMode === "cockpit" ? "切换到车外视角（V）" : "切换到车内视角（V）"}
+            aria-pressed={cameraMode === "cockpit"}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <circle cx="12" cy="12" r="2.5" />
+              <path d="m3.5 9.5 6.1 1.7m10.9-1.7-6.1 1.7M12 14.5V21" />
+            </svg>
+            <span>{cameraMode === "cockpit" ? "车内视角" : "车外视角"}</span>
+            <kbd aria-hidden="true">V</kbd>
+          </button>
+          <span className="game-toolbar-divider" aria-hidden="true" />
+        </>
       )}
       <div className="game-toolbar-settings" ref={settingsRef} onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsOpen(false);

@@ -15,12 +15,13 @@ import {
 import { getCockpitDisplayCorners } from "../config/cockpitDisplays";
 import type { VehicleConfig } from "../config/vehicles";
 import { createReverseGuides } from "./parking/reverseGuides";
+import { useInputStore } from "./state";
 
 interface CockpitReverseDisplayProps {
   vehicle: VehicleConfig;
   carVisualRef: RefObject<Object3D | null>;
   wheelSpeedRef: RefObject<number>;
-  reverseRequested: boolean;
+  reverseRequested?: boolean;
 }
 
 const REFRESH_MS = 1000 / 20;
@@ -31,6 +32,7 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, re
   const carRotation = useRef(new Quaternion());
   const cameraFocus = useRef(new Vector3());
   const lastRefresh = useRef(-Infinity);
+  const cachedHideTargetsRef = useRef<Object3D[] | null>(null);
 
   const display = useMemo(() => {
     const corners = getCockpitDisplayCorners(vehicle.id);
@@ -68,7 +70,9 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, re
     const { camera, target, panel, guides } = display;
     const car = carVisualRef.current;
     const speed = wheelSpeedRef.current;
-    const reversing = speed < 0 || (speed === 0 && reverseRequested);
+    const keys = useInputStore.getState().keys;
+    const isReversingRequested = reverseRequested ?? (keys.s && !keys.w);
+    const reversing = speed < 0 || (speed === 0 && isReversingRequested);
     if (!car || !reversing) {
       panel.visible = false;
       return;
@@ -94,13 +98,28 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, re
     const previousTarget = gl.getRenderTarget();
     const previousAutoClear = gl.autoClear;
     const previousShadowUpdate = gl.shadowMap.autoUpdate;
+
+    // 仅在首次或缓存对象失效时扫描场景，避免每次刷新遍历整棵 3D 场景树
+    if (
+      !cachedHideTargetsRef.current ||
+      cachedHideTargetsRef.current.some((obj) => !obj.parent)
+    ) {
+      const targets: Object3D[] = [];
+      scene.traverse((object) => {
+        if (object.name === "parking-carport-roof" || object.name === "ambient-particles") {
+          targets.push(object);
+        }
+      });
+      cachedHideTargetsRef.current = targets;
+    }
+
     const hidden: Object3D[] = [];
-    scene.traverseVisible((object) => {
-      if (object.name === "parking-carport-roof" || object.name === "ambient-particles") {
+    for (const object of cachedHideTargetsRef.current) {
+      if (object.visible) {
         object.visible = false;
         hidden.push(object);
       }
-    });
+    }
 
     panel.visible = false;
     scene.add(guides.group);

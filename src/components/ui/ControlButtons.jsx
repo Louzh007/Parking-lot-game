@@ -1,40 +1,47 @@
-import { useEffect } from "react"; // 首先导入 useEffect
+import { useEffect } from "react";
+import { useInputStore } from "../state";
 
-export default function ControlButtons({ keyPressed, onKeyChange, style }) {
-  // 1. 新增：键盘事件处理逻辑
+export default function ControlButtons({ keyPressed: propKeyPressed, onKeyChange, style }) {
+  const storeKeys = useInputStore((state) => state.keys);
+  const setStoreKey = useInputStore((state) => state.setKey);
+  const resetStoreKeys = useInputStore((state) => state.resetKeys);
+
+  const keyPressed = propKeyPressed ?? storeKeys;
+  const updateKey = onKeyChange ?? setStoreKey;
+
   useEffect(() => {
-    // 按键按下时触发
     const handleKeyDown = (e) => {
-      // 将按键转为小写（兼容大写 W/A/S/D）
+      if (e.repeat) return;
       const key = e.key.toLowerCase();
-      // 只处理 W/A/S/D 四个键
-      if (["w", "a", "s", "d"].includes(key)) {
-        onKeyChange(key, true); // 通知父组件：该键被按下
+      if (key === "w" || key === "a" || key === "s" || key === "d") {
+        updateKey(key, true);
       }
     };
 
-    // 按键松开时触发
     const handleKeyUp = (e) => {
       const key = e.key.toLowerCase();
-      if (["w", "a", "s", "d"].includes(key)) {
-        onKeyChange(key, false); // 通知父组件：该键被松开
+      if (key === "w" || key === "a" || key === "s" || key === "d") {
+        updateKey(key, false);
       }
     };
 
-    // 绑定全局键盘事件（监听整个窗口的按键）
+    const handleBlur = () => {
+      if (!onKeyChange) resetStoreKeys();
+    };
+
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
 
-    // 组件卸载时移除事件监听（避免内存泄漏）
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
-  }, [onKeyChange]); // 依赖项：确保 onKeyChange 变化时重新绑定事件
+  }, [updateKey, onKeyChange, resetStoreKeys]);
 
-  // 2. 原有鼠标交互逻辑（保持不变）
-  const handlePress = (key) => onKeyChange(key, true);
-  const handleRelease = (key) => onKeyChange(key, false);
+  const handlePress = (key) => updateKey(key, true);
+  const handleRelease = (key) => updateKey(key, false);
 
   return (
     <ul id="Control_f" style={style}>

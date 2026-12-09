@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useEffect, useMemo } from "react";
 import { useGLTF, Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { useApp } from "./state";
+import { useApp, useInputStore, runtimeVehicleState } from "./state";
 import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -23,7 +23,7 @@ const GameCar = ({
   enableSpaceJump = false,
   health,
   onCollision,
-  setWheelSpeed = (speed) => {},
+  setWheelSpeed,
   setChetoufangxiang,
   carRBRef, // 从 App 传入，供 ParkingLevel 读取碰撞/位置信息
   initialPos = [0, 0, 0], // 新增：初始位置
@@ -38,6 +38,22 @@ const GameCar = ({
   const verticalVelocityRef = useRef(0);
   const wasSpacePressedRef = useRef(false);
   const baseYRef = useRef(initialPos[1]);
+
+  const getActiveKeys = () => keyPressed ?? useInputStore.getState().keys;
+
+  const syncSpeed = (nextSpeed) => {
+    if (nextSpeed === wheelSpeedRef.current) return;
+    wheelSpeedRef.current = nextSpeed;
+    runtimeVehicleState.wheelSpeed = nextSpeed;
+    setWheelSpeed?.(nextSpeed);
+  };
+
+  useEffect(() => {
+    runtimeVehicleState.wheelSpeed = 0;
+    return () => {
+      runtimeVehicleState.wheelSpeed = 0;
+    };
+  }, [currentModel]);
 
   // 根据健康值获取颜色（模拟车辆状态变化）
   const getHealthColor = () => {
@@ -65,8 +81,7 @@ const GameCar = ({
       }
 
       // 💥 碰撞瞬间停车：逻辑 1
-      wheelSpeedRef.current = 0;
-      setWheelSpeed(0);
+      syncSpeed(0);
 
       // 🛡️ 坐标回退：逻辑 2 (防止穿墙卡死)
       if (lastValidPos.current) {
@@ -192,6 +207,7 @@ const GameCar = ({
     if (!modelRef.current) return;
 
     carbodyMaterialsRef.current = [];
+    const paintMaterialCache = new Map();
 
     modelRef.current.traverse((node) => {
       if (node.userData.yuanshiMaterial) {
@@ -213,7 +229,6 @@ const GameCar = ({
       if (node.name === "car_center_point") car_center_point.current = node;
       if (node.name === "cheyuandian") {
         cheyuandian.current = node;
-        console.log(`找到车中心点节点: ${cheyuandian.current.name}`);
       }
 
       const visitMaterial = (material, slotIndex) => {
@@ -224,13 +239,21 @@ const GameCar = ({
               ? [...node.material]
               : node.material.clone();
           }
-          const customPaint = new CarPaintMaterial(material);
+          const cacheKey = `${material.aoMap?.uuid ?? ""}_${material.normalMap?.uuid ?? ""}`;
+          let customPaint = paintMaterialCache.get(cacheKey);
+          if (!customPaint) {
+            // 游戏模式下关闭昂贵的 3D Voronoi 闪粉和 PSRD 橘皮，仅保留金属漆与珠光清漆质感
+            customPaint = new CarPaintMaterial(material, {
+              enableMicroDetail: false,
+            });
+            paintMaterialCache.set(cacheKey, customPaint);
+            carbodyMaterialsRef.current.push(customPaint);
+          }
           if (Array.isArray(node.material)) {
             node.material[slotIndex] = customPaint;
           } else {
             node.material = customPaint;
           }
-          carbodyMaterialsRef.current.push(customPaint);
         }
         if (material.name === "Car_window") glassMaterialRef.current = material;
         if (material.name === "Car_backlight")
@@ -298,9 +321,9 @@ const GameCar = ({
   }, [cameraMode, scene]);
 
   // 尾灯/大灯
-  useEffect(() => {
+  const applyLights = useCallback((isBraking, isForward) => {
     if (backlightMaterialRef.current) {
-      if (keyPressed.s) {
+      if (isBraking) {
         backlightMaterialRef.current.color.set(1, 0, 0);
         backlightMaterialRef.current.emissive.set(1, 0, 0);
         backlightMaterialRef.current.emissiveIntensity = 50;
@@ -311,23 +334,37 @@ const GameCar = ({
       }
     }
     if (dadengMaterialRef.current) {
-      dadengMaterialRef.current.emissiveIntensity = keyPressed.w ? 100 : 0;
+      dadengMaterialRef.current.emissiveIntensity = isForward ? 100 : 0;
     }
-  }, [keyPressed.s, keyPressed.w]);
+  }, []);
+
+  useEffect(() => {
+    if (keyPressed) {
+      applyLights(keyPressed.s, keyPressed.w);
+      return;
+    }
+    const { s, w } = useInputStore.getState().keys;
+    applyLights(s, w);
+    return useInputStore.subscribe((state, prevState) => {
+      if (state.keys.s !== prevState.keys.s || state.keys.w !== prevState.keys.w) {
+        applyLights(state.keys.s, state.keys.w);
+      }
+    });
+  }, [applyLights, keyPressed]);
 
   // 悬挂：加速/刹车抬头压头（纯视觉，只改 carbodyParent 本地旋转）
-  function update_xuangua(step) {
+  function update_xuangua(step, activeKeys) {
     if (!carbodyParent.current) return;
     let currentRotationz = carbodyRotationz.current;
     const atMaxSpeed =
       Math.abs(wheelSpeedRef.current) >= MAX_WHEEL_SPEED - 0.01;
 
-    if (keyPressed.w && !atMaxSpeed) {
+    if (activeKeys.w && !atMaxSpeed) {
       currentRotationz = Math.min(
         currentRotationz + xuanguajiasu * step,
         MAX_xuanguajiao,
       );
-    } else if (keyPressed.s && !atMaxSpeed) {
+    } else if (activeKeys.s && !atMaxSpeed) {
       currentRotationz = Math.max(
         currentRotationz - xuanguajiasu * step,
         MIN_xuanguajiao,
@@ -347,17 +384,17 @@ const GameCar = ({
   }
 
   // 悬挂：左右转弯摆动（纯视觉）
-  function update_xuangua_zuoyou(step) {
+  function update_xuangua_zuoyou(step, activeKeys) {
     if (!carbodyParent.current) return;
     if (Math.abs(wheelSpeedRef.current) < 0.015) return;
 
     let currentRotationx = carbodyRotationx.current;
-    if (keyPressed.a) {
+    if (activeKeys.a) {
       currentRotationx = Math.min(
         currentRotationx + xuanguajiasuzuoyou * step,
         MAX_xuanguajiaozuoyou,
       );
-    } else if (keyPressed.d) {
+    } else if (activeKeys.d) {
       currentRotationx = Math.max(
         currentRotationx - xuanguajiasuzuoyou * step,
         -MAX_xuanguajiaozuoyou,
@@ -382,10 +419,12 @@ const GameCar = ({
     )
       return;
 
+    const activeKeys = getActiveKeys();
+
     // 帧率无关：以 60fps 为基准进行步长归一化，避免低帧机器车速变慢
     const dt = Math.min(delta, 1 / 30);
     const step = dt * 60;
-    const isSpacePressed = Boolean(keyPressed.space);
+    const isSpacePressed = Boolean(activeKeys.space);
     const justPressedSpace = isSpacePressed && !wasSpacePressedRef.current;
 
     // 多段跳（可空中叠加）：只有「按下瞬间」触发，长按不会重复触发
@@ -412,49 +451,44 @@ const GameCar = ({
     }
 
     // ---- 轮速更新 ----
-    if (keyPressed.w) {
+    if (activeKeys.w && !activeKeys.s) {
       const newSpeed = Math.min(
         wheelSpeedRef.current + jiasudu * step,
         MAX_WHEEL_SPEED,
       );
-      wheelSpeedRef.current = newSpeed;
-      setWheelSpeed(newSpeed);
-    }
-    if (keyPressed.s) {
+      syncSpeed(newSpeed);
+    } else if (activeKeys.s && !activeKeys.w) {
       const newSpeed = Math.max(
         wheelSpeedRef.current - jiasudu * step,
         -MAX_WHEEL_SPEED,
       );
-      wheelSpeedRef.current = newSpeed;
-      setWheelSpeed(newSpeed);
-    }
-    if (keyPressed.s && keyPressed.w) {
+      syncSpeed(newSpeed);
+    } else if (activeKeys.s && activeKeys.w) {
       const brakeFactor = Math.pow(0.9, step);
       const finalSpeed =
         Math.abs(wheelSpeedRef.current * brakeFactor) < 0.01
           ? 0
           : wheelSpeedRef.current * brakeFactor;
-      wheelSpeedRef.current = finalSpeed;
-      setWheelSpeed(finalSpeed);
-    }
-    if (!keyPressed.s && !keyPressed.w) {
+      syncSpeed(finalSpeed);
+    } else if (wheelSpeedRef.current !== 0) {
       const frictionFactor = Math.pow(friction, step);
       const finalSpeed =
         Math.abs(wheelSpeedRef.current * frictionFactor) < 0.01
           ? 0
           : wheelSpeedRef.current * frictionFactor;
-      wheelSpeedRef.current = finalSpeed;
-      setWheelSpeed(finalSpeed);
+      syncSpeed(finalSpeed);
     }
 
     // ---- 旋转轮胎（纯视觉，改本地旋转完全没问题）----
-    Object.values(wheelRefs).forEach((wheel) => {
-      if (wheel.current)
-        wheel.current.rotation.z -= wheelSpeedRef.current * step;
-    });
+    if (wheelSpeedRef.current !== 0) {
+      Object.values(wheelRefs).forEach((wheel) => {
+        if (wheel.current)
+          wheel.current.rotation.z -= wheelSpeedRef.current * step;
+      });
+    }
 
     // ---- 转向（纯视觉，改前轮父级本地旋转）----
-    if (keyPressed.a) {
+    if (activeKeys.a) {
       zuoqianlunParent.current.rotation.y = Math.min(
         zuoqianlunParent.current.rotation.y + TURN_ANGLE * step,
         MAX_TURN_ANGLE,
@@ -464,7 +498,7 @@ const GameCar = ({
         MAX_TURN_ANGLE,
       );
     }
-    if (keyPressed.d) {
+    if (activeKeys.d) {
       zuoqianlunParent.current.rotation.y = Math.max(
         zuoqianlunParent.current.rotation.y - TURN_ANGLE * step,
         -MAX_TURN_ANGLE,
@@ -474,7 +508,7 @@ const GameCar = ({
         -MAX_TURN_ANGLE,
       );
     }
-    if ((!keyPressed.a && !keyPressed.d) || (keyPressed.a && keyPressed.d)) {
+    if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
       const steerReturnFactor = Math.pow(0.9, step);
       zuoqianlunParent.current.rotation.y *= steerReturnFactor;
       youqianlunParent.current.rotation.y *= steerReturnFactor;
@@ -564,8 +598,8 @@ const GameCar = ({
     });
 
     // 悬挂视觉动画
-    update_xuangua(step);
-    update_xuangua_zuoyou(step);
+    update_xuangua(step, activeKeys);
+    update_xuangua_zuoyou(step, activeKeys);
   });
 
   return (
@@ -598,7 +632,7 @@ const GameCar = ({
           emissiveIntensity={1}
         />
       </mesh> */}
-      {DEBUG_CAR_HULL && mergedHullGeometry ? (
+      {DEBUG_CAR_HULL && mergedHullGeometry && (
         <mesh
           geometry={mergedHullGeometry}
           scale={HULL_SCALE}
@@ -611,11 +645,6 @@ const GameCar = ({
             opacity={0.35}
             depthTest
           />
-        </mesh>
-      ) : (
-        <mesh position={[0.15, 0.35, 0]}>
-          <boxGeometry args={[2.34, 0.7, 1]} />
-          <meshStandardMaterial color="red" transparent opacity={0} wireframe />
         </mesh>
       )}
       {/* 视觉模型：位置由父级 RigidBody 驱动，本地 position 保持 (0,0,0) */}
