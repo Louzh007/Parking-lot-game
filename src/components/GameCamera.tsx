@@ -166,7 +166,12 @@ export function GameCamera({
     }
 
     if (cameraMode === "orbit") {
-      if (body || visual) void controls.current?.moveTo(carPosition.current.x, carPosition.current.y, carPosition.current.z, true);
+      const controller = controls.current;
+      if (controller && (body || visual)) {
+        // 取消过渡动画并在当帧立即 update(0)，消除相机落后车辆 1 帧导致的跟车顿挫
+        void controller.moveTo(carPosition.current.x, carPosition.current.y, carPosition.current.z, false);
+        controller.update(0);
+      }
       return;
     }
 

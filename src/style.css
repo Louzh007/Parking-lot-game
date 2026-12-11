@@ -120,20 +120,16 @@ button {
   background: rgba(255, 255, 255, 0.25);
   transform: scale(1.02);
 }
-.Direction_Control:active {
-  background: rgba(255, 255, 255, 0.35);
-  transform: scale(0.98);
-  /* color: rgb(95, 255, 178); */
-  /* border: 1.5px solid rgba(95, 255, 178, 0.6); */
-  color: var(--active-color, rgb(95, 255, 178));
-  border: var(--active-border, 1.5px solid rgba(95, 255, 178, 0.6));
-}
+.Direction_Control:active,
 .Direction_Control.button-active {
-  /* 新增.button-active是为了在main.js中添加active状态,伪类:active没法在js中添加 */
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(52, 195, 255, 0.22);
   transform: scale(0.98);
-  color: rgb(95, 255, 178);
-  border: 1.5px solid rgba(95, 255, 178, 0.6);
+  color: #7ce3ff;
+  border: 1.5px solid rgba(88, 216, 255, 0.8);
+  box-shadow:
+    0 0 12px rgba(72, 206, 255, 0.32),
+    inset 0 0 8px rgba(72, 206, 255, 0.18);
+  text-shadow: 0 0 8px rgba(79, 212, 255, 0.55);
 }
 .Direction_Control.button-active2 {
   /* 新增.button-active是为了在main.js中添加active状态,伪类:active没法在js中添加 */
@@ -385,7 +381,7 @@ button {
   justify-content: center;
   align-items: center;
   gap: 10px; /* 列间距 */
-  border-radius: 6px; /* 略大于内部按钮的 4px */
+  border-radius: 12px; /* 与左侧按钮圆角语言匹配，同心圆弧更自然 */
   overflow: hidden;
   /* background: #000; */
   cursor: pointer;
@@ -432,7 +428,7 @@ button {
   background: #383b40;
   justify-content: center;
   align-items: center;
-  border-radius: 4px;
+  border-radius: 11px;
 }
 .parking-button-inner {
   position: relative;
@@ -442,7 +438,7 @@ button {
   justify-content: center;
   align-items: center;
   gap: 10px;
-  border-radius: 4px;
+  border-radius: 8px;
   background: linear-gradient(180deg, #0a0909 0%, #1f0909 100%);
   box-shadow:
     0 2px 2px -0.8px rgba(249, 132, 43, 0.15) inset,
@@ -632,12 +628,12 @@ button {
 /* 图层4：主体 + 文字 */
 .layer-body {
   position: absolute;
-  top: 5px;
-  right: 7px;
-  bottom: 9px;
-  left: 7px;
+  top: 4px;
+  right: 5.5px;
+  bottom: 7.5px;
+  left: 5.5px;
   background: linear-gradient(270deg, #282828 0%, #4b4b4b 48.56%, #282828 100%);
-  border-radius: 6px;
+  border-radius: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -670,7 +666,7 @@ button {
   box-shadow: 0 0 0px 0 rgba(255, 255, 255, 0);
 }
 .game-key-wrapper.active .layer-body {
-  inset: 8px;
+  inset: 6.5px;
   /* transform: translateY(2px); */
 }
 

@@ -56,7 +56,7 @@ export default function GamePhysicsScene({
 }: GamePhysicsSceneProps) {
   return (
     <>
-      <Physics>
+      <Physics timeStep="vary" updatePriority={-0.2}>
         <GameCar
           key={`car-${currentModel}-${resetKey}`}
           currentModel={currentModel}

@@ -113,11 +113,10 @@ export default function ControlButtonsGame({
         {/* SPACE 区域：与 WASD 分组，避免把 W 中心拉偏 */}
         {enableSpaceJump && (
           <div
-            className={`game-key-wrapper ${keyPressed.space ? "active" : ""}`}
+            className={`game-key-wrapper game-key-wrapper--space ${keyPressed.space ? "active" : ""}`}
             onMouseDown={() => handlePress("space")}
             onMouseUp={() => handleRelease("space")}
             onMouseLeave={() => handleRelease("space")}
-            style={{ marginLeft: "12px", minWidth: 120, width: 120 }}
           >
             <div className="layer-glow" />
             <div className="layer-border" />

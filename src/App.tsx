@@ -15,6 +15,7 @@ import ControlButtonsGame from "./components/ui/ControlButtonsGame"; // 新增�
 import ModelSelector from "./components/ui/ModelSelector";
 import LoadingScreen from "./components/ui/LoadingScreen";
 import SpeedMeter from "./components/ui/SpeedMeter";
+import GameSpeedMeter from "./components/ui/GameSpeedMeter";
 import { ZhuanchangVideo } from "./components/ui/zhuanchangVideo";
 import { UI } from "./components/ui";
 import { BloomEffect } from "./components/BloomEffect";
@@ -38,11 +39,19 @@ import CockpitMirrorOverlay from "./components/ui/CockpitMirrorOverlay";
 import { getVehicleConfig } from "./config/vehicles";
 
 // 按需懒加载：展厅首屏不下载物理引擎（Rapier）、游戏关卡和 2400+ 行编辑器
-const LevelEditor = lazy(() => import("./components/LevelEditor"));
-const GamePhysicsScene = lazy(() => import("./components/GamePhysicsScene"));
-const GameHUD = lazy(() =>
-  import("./components/ui/GameHUD").then((m) => ({ default: m.GameHUD })),
-);
+const loadLevelEditor = () => import("./components/LevelEditor");
+const loadGamePhysicsScene = () => import("./components/GamePhysicsScene");
+const loadGameHUD = () =>
+  import("./components/ui/GameHUD").then((m) => ({ default: m.GameHUD }));
+
+const LevelEditor = lazy(loadLevelEditor);
+const GamePhysicsScene = lazy(loadGamePhysicsScene);
+const GameHUD = lazy(loadGameHUD);
+
+const preloadGameChunks = () => {
+  void loadGamePhysicsScene();
+  void loadGameHUD();
+};
 
 /**
  * 开发测试开关：设为 true 时，所有关卡从一开始就视为已解锁，
@@ -121,7 +130,7 @@ function App() {
   );
 
   useEffect(() => {
-    if (!isGameMode || gameResult || gameEndedRef.current) return;
+    if (!isGameMode || gameIntroActive || gameResult || gameEndedRef.current) return;
 
     const timer = window.setInterval(() => {
       useGameTimerStore.getState().setRemainingTime((prev) => {
@@ -139,7 +148,7 @@ function App() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isGameMode, gameResult, resetKey]);
+  }, [isGameMode, gameIntroActive, gameResult, resetKey]);
 
   // 处理下一关
   const handleNextLevel = () => {
@@ -159,11 +168,21 @@ function App() {
     }
   };
 
-  useEffect(() => {
-    if (!isGameMode) {
-      setGameIntroActive(false);
-    }
-  }, [isGameMode]);
+  const pendingGameEnterRef = useRef(false);
+
+  const handleIntroCovered = useCallback(() => {
+    if (!pendingGameEnterRef.current) return;
+    pendingGameEnterRef.current = false;
+    setIsGameMode(true);
+  }, []);
+
+  const handleEnterOfficialGame = useCallback(() => {
+    if (gameIntroActive) return;
+    preloadGameChunks();
+    setCustomLevelConfig(null);
+    pendingGameEnterRef.current = true;
+    setGameIntroActive(true);
+  }, [gameIntroActive]);
 
   useEffect(() => {
     if (isGameMode) {
@@ -237,14 +256,18 @@ function App() {
   const isSpaceJumpEnabled = Boolean(currentLevelConfig.enableSpaceJump);
 
   const handleStartCustomMap = useCallback((map: CustomMap) => {
+    preloadGameChunks();
     setCustomLevelConfig(customMapToGameLevel(map));
     setEditorBackDestination("showroom");
     setIsLevelEditorOpen(false);
+    pendingGameEnterRef.current = false;
     setIsGameMode(true);
     setGameIntroActive(true);
   }, []);
 
   const handleExitGame = useCallback(() => {
+    pendingGameEnterRef.current = false;
+    setGameIntroActive(false);
     setIsGameMode(false);
     if (customLevelConfig) {
       setEditorBackDestination("showroom");
@@ -451,12 +474,21 @@ function App() {
         />
       )}
       <ZhuanchangVideo currentModel={currentModel} />
-      <SpeedMeter
-        wheelSpeedRef={wheelSpeedRef}
-        maxWheelSpeed={0.79} // 对应Car组件中的MAX_WHEEL_SPEED
-        maxDisplaySpeed={120}
-        style={{ zIndex: 1003 }}
-      />
+      {isGameMode ? (
+        <GameSpeedMeter
+          wheelSpeedRef={wheelSpeedRef}
+          maxWheelSpeed={0.79}
+          maxDisplaySpeed={120}
+          style={{ zIndex: 1003 }}
+        />
+      ) : (
+        <SpeedMeter
+          wheelSpeedRef={wheelSpeedRef}
+          maxWheelSpeed={0.79} // 对应Car组件中的MAX_WHEEL_SPEED
+          maxDisplaySpeed={120}
+          style={{ zIndex: 1003 }}
+        />
+      )}
       <UI
         currentModel={currentModel}
         showCameraControls={!isGameMode}
@@ -468,11 +500,8 @@ function App() {
       {!isGameMode && (
         <div
           className="parking-button-wrapper"
-          onClick={() => {
-            setCustomLevelConfig(null);
-            setIsGameMode(true);
-            setGameIntroActive(true);
-          }}
+          onMouseEnter={preloadGameChunks}
+          onClick={handleEnterOfficialGame}
         >
           <div className="parking-button-bg">
             <button className="parking-button-inner">炼狱停车场</button>
@@ -487,6 +516,7 @@ function App() {
 
       <GameStartIntro
         active={gameIntroActive}
+        onCovered={handleIntroCovered}
         onComplete={() => setGameIntroActive(false)}
       />
     </div>
