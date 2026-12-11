@@ -2,8 +2,6 @@ import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import {
   useGLTF,
   useTexture,
-  Cloud,
-  Clouds,
   useAnimations,
   Select,
   useCursor,
@@ -23,7 +21,7 @@ import * as THREE from "three";
 import { CarShadow } from "./CarShadow"; //导入阴影组件
 import ParticleWaveGround from "./background";
 import ShowroomGround from "./ShowroomGround";
-import { CloudMaterial } from "./CloudMaterial";
+import { ShowroomCloud } from "./ShowroomCloud";
 import FlowLines from "./FlowLines";
 import { getVehicleConfig, getVehiclePaint } from "../config/vehicles";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
@@ -38,9 +36,6 @@ const Car = ({
   setWheelSpeed, // 可选回调
   setChetoufangxiang, // 可选回调
 }) => {
-  const cloudOpacityRef = useRef(0); // 云朵初始透明度为 0
-  const cloudGroupRef = useRef(null); // 引用云朵组
-
   const wheelSpeedRef = useRef(0); // 保留 ref 存储实时值（避免异步问题）
   // 记录车上一次位置，用于判断车辆是否移动
   const prevCarPosition = useRef(null);
@@ -679,42 +674,6 @@ const Car = ({
       youqianlunParent.current.rotation.y = 0;
     }
 
-    // --- 云朵过渡逻辑 ---
-    const isStopped = Math.abs(wheelSpeedRef.current) < 0.01;
-    const fadeSpeed = 0.8; // 渐变速度，数值越大越快
-
-    if (isStopped) {
-      // 停车：透明度向 1 靠拢 (淡入)
-      cloudOpacityRef.current = THREE.MathUtils.lerp(
-        cloudOpacityRef.current,
-        0.1,
-        delta * fadeSpeed,
-      );
-    } else {
-      // 运动：透明度向 0 靠拢 (淡出)
-      cloudOpacityRef.current = THREE.MathUtils.lerp(
-        cloudOpacityRef.current,
-        0,
-        delta * fadeSpeed * 3,
-      ); // 消失可以快一点
-    }
-
-    // 将计算好的值应用到云朵
-    if (cloudGroupRef.current) {
-      // 性能优化：完全透明时关闭显示
-      cloudGroupRef.current.visible = cloudOpacityRef.current > 0.01;
-
-      // 找到云朵的 Mesh 并更新自定义 Uniform
-      cloudGroupRef.current.traverse((node) => {
-        if (node.isMesh && node.material && node.material.uniforms) {
-          // 直接设置 uniform 的值最为稳妥
-          if (node.material.uniforms.uOpacity) {
-            node.material.uniforms.uOpacity.value = cloudOpacityRef.current;
-          }
-        }
-      });
-    }
-
     // --------------- 6. 新核心：基于物理的转向+移动 ---------------
     if (Math.abs(wheelSpeedRef.current) < 0.01) return; // 以下都是车运动后才会执行的操作，车速过慢，不处理转向
 
@@ -794,19 +753,8 @@ const Car = ({
           color={currentPaintColor}
         />
 
-        {/* 云朵逻辑组 - */}
-        <group ref={cloudGroupRef}>
-          <Clouds material={CloudMaterial} texture="./image/cloud.png">
-            <Cloud
-              seed={42}
-              position={[0, 0, -7]}
-              speed={0.1}
-              segments={20}
-              volume={6}
-              bounds={[20, 0.5, 1]}
-            />
-          </Clouds>
-        </group>
+        {/* 展厅背景烟雾（独立组件，内部缓存材质引用并按车速平滑淡入淡出） */}
+        <ShowroomCloud speedRef={wheelSpeedRef} />
         <primitive object={scene} ref={modelRef} />
       </group>
     </>

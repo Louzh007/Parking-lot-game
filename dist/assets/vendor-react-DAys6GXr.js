@@ -1,4 +1,4 @@
-import{g as rm}from"./vendor-r3f-DhC2gp3z.js";var Bc={exports:{}},qn={};/**
+import{g as rm}from"./vendor-r3f-DFTxn60H.js";var Bc={exports:{}},qn={};/**
  * @license React
  * react-jsx-runtime.production.js
  *

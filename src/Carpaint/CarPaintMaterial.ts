@@ -1,113 +1,85 @@
 import * as THREE from "three";
+import { FlakesTexture } from "three/examples/jsm/textures/FlakesTexture.js";
 import CSM from "three-custom-shader-material/vanilla";
 import { animate } from "motion";
 import type { AnimationPlaybackControlsWithThen } from "motion";
-import PSRD from "./PSRD";
-import Voronoi from "./Voronoi";
 
 const prevColor = new THREE.Color("red");
 const prevColorPerl = new THREE.Color("red");
 const prevColorFlakes = new THREE.Color("silver");
 
+let sharedFlakesNormalMap: THREE.CanvasTexture | null = null;
+
+/**
+ * 全局共享的金属颗粒法线贴图（带硬件 Mipmap 与各向异性过滤）。
+ * 拉近时在受光区呈现细腻金属闪粉，中远距离由 GPU Mipmap 自动平滑，避免程序化噪点走样。
+ */
+function getSharedFlakesNormalMap(): THREE.CanvasTexture {
+  if (sharedFlakesNormalMap) return sharedFlakesNormalMap;
+
+  const texture = new THREE.CanvasTexture(new FlakesTexture(512, 512));
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(28, 28);
+  texture.anisotropy = 8;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+
+  sharedFlakesNormalMap = texture;
+  return texture;
+}
+
 export interface CarPaintMaterialOptions {
-  /** 是否启用近景程序化金属颗粒与橘皮纹细节（展厅 true / 游戏 false） */
+  /** 是否启用金属漆颗粒法线细节（展厅 true / 游戏 false） */
   enableMicroDetail?: boolean;
 }
 
-function buildFragmentShader(enableMicroDetail: boolean) {
-  const noiseHelpers = enableMicroDetail ? `${Voronoi}\n${PSRD}` : "";
-  const microDetailBlock = enableMicroDetail
-    ? /* glsl */ `
-          // Flakes：超过 3m 远景时 farFade 为 0，直接跳过 27 次 3D Voronoi 循环
-          float farFade = 1.0 - clamp(mapLinear(dist, 0.0, 3.0, 0.0, 1.0), 0.0, 1.0);
-          float noise = 0.0;
-          if (farFade > 0.001 && f > 0.001) {
-            float nearFade = mix(0.12, 1.0, smoothstep(0.28, 1.15, dist));
-            noise = voronoi3DGrayscale(samplePosition * 1000.0);
-            noise = smoothstep(0.2, 1.0, noise) * f * farFade * nearFade;
-          }
+const VERTEX_SHADER = /* glsl */ `
+  varying vec3 v_cpWorldNormal;
+  varying vec3 v_cpViewDir;
 
-          csm_Roughness = mapLinear(noise, 0.0, 1.0, 0.3, 0.2);
-          csm_Metalness = mapLinear(noise, 0.0, 1.0, 1.0, 0.0);
+  void main() {
+    vec3 cp_worldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+    v_cpWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+    v_cpViewDir = normalize(cameraPosition - cp_worldPos);
+  }
+`;
 
-          // Orange peel：仅在近距离 4.5m 内计算橘皮微法线，并传 alpha=0 走快路径
-          if (dist < 4.5) {
-            vec3 gradient;
-            psrdnoise(samplePosition * 100.0, vec3(0.0), 0.0, gradient);
-            csm_ClearcoatNormal = normalize(gradient) * 0.005;
-          }
-      `
-    : /* glsl */ `
-          float noise = 0.0;
-          csm_Roughness = 0.3;
-          csm_Metalness = 1.0;
-      `;
+const FRAGMENT_SHADER = /* glsl */ `
+  varying vec3 v_cpWorldNormal;
+  varying vec3 v_cpViewDir;
 
-  const flakeColorBlock = enableMicroDetail
-    ? /* glsl */ `
-          if (noise > 0.001) {
-            vec3 flakeColor = overlayBlend(mix(uColorFlakesPrev, uColorFlakes, uColorTransitionProgress), csm_DiffuseColor.rgb, 0.5);
-            csm_DiffuseColor.rgb = mix(csm_DiffuseColor.rgb, flakeColor, smoothstep(0.0, 0.3, noise));
-          }
-      `
-    : "";
+  uniform vec3 uColorPerl;
+  uniform vec3 uColorPerlPrev;
+  uniform vec3 uColorFlakes;
+  uniform vec3 uColorFlakesPrev;
+  uniform vec3 uColor;
+  uniform vec3 uColorPrevious;
+  uniform float uColorTransitionProgress;
 
-  return /* glsl */ `
-        varying vec3 v_WorldPosition;
-        varying vec3 v_Normal;
-        varying vec3 v_ViewDir;
+  void main() {
+    vec3 cp_n = normalize(v_cpWorldNormal);
+    vec3 cp_v = normalize(v_cpViewDir);
+    float cp_ndotv = clamp(dot(cp_n, cp_v), 0.0, 1.0);
 
-        uniform vec3 uColorPerl;
-        uniform vec3 uColorPerlPrev;
-        uniform vec3 uColorFlakes;
-        uniform vec3 uColorFlakesPrev;
-        uniform vec3 uColor;
-        uniform vec3 uColorPrevious;
-        uniform float uColorTransitionProgress;
+    // 基础车漆色平滑过渡
+    vec3 cp_baseColor = mix(uColorPrevious, uColor, uColorTransitionProgress);
+    vec3 cp_perlTint = mix(uColorPerlPrev, uColorPerl, uColorTransitionProgress);
+    vec3 cp_flakeTint = mix(uColorFlakesPrev, uColorFlakes, uColorTransitionProgress);
 
-        float fresnel(vec3 viewDir, vec3 normal, float power) {
-          float dotNV = dot(viewDir, normal);
-          return clamp(pow(1.0 - dotNV, power), 0.0, 1.0);
-        }
+    // 柔和双层菲涅尔：正面保留饱满主色，中角度微带金属高光倾向，掠射角过渡到珠光色
+    float cp_rim = 1.0 - cp_ndotv;
+    float cp_midFlop = smoothstep(0.15, 0.65, cp_rim) * 0.14;
+    float cp_perlFactor = smoothstep(0.28, 0.88, pow(cp_rim, 1.6)) * 0.38;
 
-        ${noiseHelpers}
+    vec3 cp_paintColor = mix(cp_baseColor, cp_flakeTint, cp_midFlop);
+    cp_paintColor = mix(cp_paintColor, cp_perlTint, cp_perlFactor);
 
-        float mapLinear(float value, float min1, float max1, float min2, float max2) {
-          return min2 + (max2 - min2) * (value - min1) / (max1 - min1);
-        }
-
-        vec3 overlayBlend(vec3 base, vec3 blend, float factor) {
-          vec3 result = mix(base, blend, factor);
-          result = mix(result, 2.0 * base * blend, factor);
-          return result;
-        }
-
-        void main() {
-          vec3 samplePosition = v_WorldPosition;
-          float dist = length(samplePosition - cameraPosition);
-
-          // Fresnel
-          float f = fresnel(v_ViewDir, v_Normal, 2.0);
-          f = smoothstep(-0.2, 0.7, f);
-
-          ${microDetailBlock}
-
-          // Color
-          vec3 transitionColor = mix(uColorPrevious, uColor, uColorTransitionProgress);
-          csm_DiffuseColor.rgb = transitionColor;
-
-          // Color flakes
-          ${flakeColorBlock}
-
-          // Color Perl
-          float perlFresnel = fresnel(v_ViewDir, v_Normal, 2.0);
-          perlFresnel = smoothstep(0.1, 0.4, perlFresnel);
-
-          vec3 perlColor = overlayBlend(mix(uColorPerlPrev, uColorPerl, uColorTransitionProgress), csm_DiffuseColor.rgb, 0.2);
-          csm_DiffuseColor.rgb = mix(csm_DiffuseColor.rgb, perlColor, perlFresnel);
-        }
-      `;
-}
+    csm_DiffuseColor.rgb = cp_paintColor;
+  }
+`;
 
 export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
   constructor(
@@ -118,21 +90,14 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
     const physicalBase = baseMaterial as
       | Partial<THREE.MeshPhysicalMaterial>
       | undefined;
+    const normalMap =
+      physicalBase?.normalMap ??
+      (enableMicroDetail ? getSharedFlakesNormalMap() : null);
 
     super({
       baseMaterial: THREE.MeshPhysicalMaterial,
-      vertexShader: /* glsl */ `
-        varying vec3 v_WorldPosition;
-        varying vec3 v_Normal;
-        varying vec3 v_ViewDir;
-
-        void main() {
-          v_Normal = (modelMatrix * vec4(normal, 0.0)).xyz;
-          v_WorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
-          v_ViewDir = normalize(cameraPosition - v_WorldPosition);
-        }
-      `,
-      fragmentShader: buildFragmentShader(enableMicroDetail),
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
       uniforms: {
         uColor: { value: prevColor.clone() },
         uColorPrevious: { value: prevColor.clone() },
@@ -142,14 +107,16 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
         uColorFlakesPrev: { value: prevColorFlakes.clone() },
         uColorTransitionProgress: { value: 0.0 },
       },
-      roughness: 0.2,
-      metalness: 1,
-      clearcoat: 1,
-      clearcoatRoughness: 0,
+      metalness: 0.82,
+      roughness: 0.28,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      reflectivity: 0.9,
       toneMapped: true,
       aoMap: physicalBase?.aoMap ?? null,
-      aoMapIntensity: 2,
-      normalMap: physicalBase?.normalMap ?? null,
+      aoMapIntensity: 1.5,
+      normalMap,
+      normalScale: new THREE.Vector2(0.055, 0.055),
     });
   }
 
@@ -171,7 +138,7 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
     this.uniforms.uColor.value.set(color);
     this.uniforms.uColorPerl.value.set(colorPerl);
     this.uniforms.uColorFlakes.value.set(colorFlakes);
-    this.uniforms.uColorTransitionProgress.value = 0.0; // Reset transition progress
+    this.uniforms.uColorTransitionProgress.value = 0.0;
 
     if (this._animation) {
       this._animation.complete();
@@ -187,6 +154,10 @@ export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
   override dispose() {
     this._animation?.stop();
     this._animation = null;
+    // 防止 disposeVehicleScene 销毁全局共享的金属颗粒贴图
+    if (this.normalMap === sharedFlakesNormalMap) {
+      this.normalMap = null;
+    }
     super.dispose();
   }
 }

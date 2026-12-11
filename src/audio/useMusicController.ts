@@ -351,12 +351,12 @@ export function useMusicController({
   }, [normalizedGameBgmSrc]);
 
   useEffect(() => {
-    if (isGameMode && gameIntroActive && !wasGameIntroActiveRef.current) {
+    if (gameIntroActive && !wasGameIntroActiveRef.current) {
       playSoundEffect("begin");
     }
 
     wasGameIntroActiveRef.current = gameIntroActive;
-  }, [gameIntroActive, isGameMode, playSoundEffect]);
+  }, [gameIntroActive, playSoundEffect]);
 
   useEffect(() => {
     if (

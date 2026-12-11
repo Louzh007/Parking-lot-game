@@ -74,10 +74,11 @@
 .game-mode .app-logo { left: clamp(24px, 4.27vw, 82px) !important; top: var(--game-hud-top) !important; gap: clamp(14px, 1.3vw, 25px) !important; height: 39px; }
 .game-mode .app-logo > img { width: clamp(32px, 2.083vw, 40px) !important; height: clamp(32px, 2.135vw, 41px) !important; }
 .game-mode .app-logo > span { font-size: clamp(20px, 1.458vw, 28px) !important; font-weight: 500 !important; letter-spacing: 0 !important; }
-.game-mode #Control_f_game { left: clamp(32px, 6.25vw, 120px); bottom: clamp(55px, 5.94vh, 62px); }
-.game-mode .game-key-wrapper { width: clamp(44px, 3.171vw, 60.882px); height: clamp(44px, 3.171vw, 60.882px); }
-.game-mode .wasd-stack, .game-mode .wasd-row { gap: clamp(8px, .634vw, 12.176px); }
-.game-mode .key-text { font-size: clamp(17px, 1.142vw, 21.92px); }
+.game-mode #Control_f_game { left: clamp(28px, 5.2vw, 100px); bottom: clamp(48px, 5.4vh, 58px); }
+.game-mode .game-key-wrapper { width: clamp(40px, 2.45vw, 47px); height: clamp(40px, 2.45vw, 47px); }
+.game-mode .game-key-wrapper--space { width: clamp(92px, 5.4vw, 104px); min-width: clamp(92px, 5.4vw, 104px); margin-left: clamp(8px, 0.55vw, 10px); }
+.game-mode .wasd-stack, .game-mode .wasd-row { gap: clamp(6px, .42vw, 8px); }
+.game-mode .key-text { font-size: clamp(14px, .88vw, 17px); }
 .game-mode #speedanimation { right: 5% !important; bottom: 0 !important; pointer-events: none; }
 @media (max-width: 1050px) {
   .game-hud-heading { top: calc(var(--game-hud-top) + 53px); }
@@ -102,4 +103,741 @@
   .game-mode .app-logo > img { width: 24px !important; height: 24px !important; }
   .game-hud-stats { width: calc(100vw - 32px); gap: 10px 20px; flex-wrap: wrap; bottom: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .game-hud-heading { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .game-hud-heading,
+  .game-result-panel,
+  .game-result-levels {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* =========================================================================
+   结算弹窗（成功 / 失败）—— 纯前端机甲切角 + 网格毛玻璃 + 霓虹护角装甲
+   ========================================================================= */
+
+@keyframes gameResultFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes gameResultCardPop {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.game-result-overlay {
+  --gr-accent: #35eba2;
+  --gr-accent-bright: #7effcb;
+  --gr-accent-rgb: 53, 235, 162;
+  --gr-border-color: rgba(62, 242, 168, 0.72);
+  --gr-grid-line: rgba(58, 245, 168, 0.03);
+  --gr-glass-sheen: linear-gradient(
+    118deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(255, 255, 255, 0.03) 38%,
+    rgba(12, 18, 18, 0.02) 38.6%,
+    rgba(8, 14, 15, 0.14) 100%
+  );
+  --gr-glass-bg: linear-gradient(
+    180deg,
+    rgba(8, 28, 23, 0.38) 0%,
+    rgba(6, 16, 16, 0.46) 52%,
+    rgba(8, 25, 21, 0.42) 100%
+  );
+  --gr-top-glow: radial-gradient(
+    ellipse 70% 42% at 50% 18%,
+    rgba(46, 238, 158, 0.2) 0%,
+    rgba(24, 150, 102, 0.05) 55%,
+    transparent 76%
+  );
+  --gr-sub-bg: rgba(14, 58, 44, 0.24);
+  --gr-sub-border: rgba(64, 242, 168, 0.28);
+  --gr-sub-text: #6df7bf;
+  --gr-sub-quote: rgba(109, 247, 191, 0.62);
+  --gr-title-color: #f5fffb;
+  --gr-title-shadow:
+    0 0 12px rgba(62, 252, 172, 0.78),
+    0 0 28px rgba(30, 220, 142, 0.46),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  --gr-card-bar: #3df2ac;
+  --gr-card-icon: #48f3b3;
+
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+  box-sizing: border-box;
+  background: radial-gradient(
+    circle at 50% 46%,
+    rgba(5, 9, 13, 0.16) 0%,
+    rgba(3, 6, 9, 0.5) 100%
+  );
+  font-family: "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+.game-result-overlay--lose {
+  --gr-accent: #ff5c2b;
+  --gr-accent-bright: #ffa17a;
+  --gr-accent-rgb: 255, 92, 43;
+  --gr-border-color: rgba(255, 96, 52, 0.76);
+  --gr-grid-line: rgba(255, 94, 58, 0.03);
+  --gr-glass-bg: linear-gradient(
+    180deg,
+    rgba(30, 12, 13, 0.4) 0%,
+    rgba(16, 9, 12, 0.48) 52%,
+    rgba(25, 10, 12, 0.44) 100%
+  );
+  --gr-top-glow: radial-gradient(
+    ellipse 70% 40% at 50% 20%,
+    rgba(255, 76, 42, 0.19) 0%,
+    rgba(180, 38, 22, 0.05) 55%,
+    transparent 76%
+  );
+  --gr-sub-bg: rgba(66, 20, 19, 0.26);
+  --gr-sub-border: rgba(255, 98, 72, 0.28);
+  --gr-sub-text: #ff8870;
+  --gr-sub-quote: rgba(255, 136, 112, 0.62);
+  --gr-title-color: #fff6f3;
+  --gr-title-shadow:
+    0 0 12px rgba(255, 92, 50, 0.82),
+    0 0 28px rgba(240, 52, 24, 0.48),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  --gr-card-bar: #ff8a36;
+  --gr-card-icon: #ff943a;
+}
+
+/* 右上角悬浮返回展厅胶囊（与 GameToolbar 位置与暗黑玻璃质感对齐，不干扰中央卡片构图） */
+.game-result-exit-pill {
+  position: fixed;
+  top: var(--game-hud-top, 43px);
+  right: clamp(24px, 3.75vw, 72px);
+  z-index: 2010;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 15px 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 14, 17, 0.56);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 8px 24px rgba(0, 0, 0, 0.42);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+.game-result-exit-pill:hover {
+  background: rgba(28, 30, 35, 0.76);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+.game-result-exit-pill:active {
+  transform: scale(0.97);
+}
+
+.game-result-exit-pill img {
+  width: 18px;
+  height: 18px;
+  opacity: 0.88;
+}
+
+.game-result-stack {
+  width: min(532px, 93vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* 主机甲结算面板（祖先链零 filter/opacity/animation，确保子层 backdrop-filter 100% 直接模糊底层画面） */
+.game-result-panel {
+  --gr-cut: 18px;
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 独立外发光投影层 */
+.game-result-panel::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 18px;
+  box-shadow:
+    0 20px 52px rgba(0, 0, 0, 0.58),
+    0 0 28px rgba(var(--gr-accent-rgb), 0.22);
+}
+
+/* 纯净毛玻璃叶子节点（无 overflow/mask 子元素干扰合成器采样） */
+.game-result-glass {
+  position: absolute;
+  inset: 1px;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: polygon(
+    17.5px 0,
+    calc(100% - 17.5px) 0,
+    100% 17.5px,
+    100% calc(100% - 17.5px),
+    calc(100% - 17.5px) 100%,
+    17.5px 100%,
+    0 calc(100% - 17.5px),
+    0 17.5px
+  );
+  background: var(--gr-glass-sheen), var(--gr-top-glow), var(--gr-glass-bg);
+  backdrop-filter: blur(14px) saturate(145%);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+}
+
+/* 独立科技坐标细网格与内装饰线层 */
+.game-result-grid-tex {
+  position: absolute;
+  inset: 1.5px;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: polygon(
+    17px 0,
+    calc(100% - 17px) 0,
+    100% 17px,
+    100% calc(100% - 17px),
+    calc(100% - 17px) 100%,
+    17px 100%,
+    0 calc(100% - 17px),
+    0 17px
+  );
+  background-image:
+    linear-gradient(to right, var(--gr-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--gr-grid-line) 1px, transparent 1px);
+  background-size: 26px 26px;
+  background-position: center center;
+}
+
+.game-result-grid-tex::after {
+  content: "";
+  position: absolute;
+  inset: 5.5px;
+  border: 1px solid rgba(var(--gr-accent-rgb), 0.13);
+  clip-path: polygon(
+    13px 0,
+    calc(100% - 13px) 0,
+    100% 13px,
+    100% calc(100% - 13px),
+    calc(100% - 13px) 100%,
+    13px 100%,
+    0 calc(100% - 13px),
+    0 13px
+  );
+}
+
+/* 1.5px 中空发光切角外框环（中心完全镂空，零遮挡底层透光） */
+.game-result-frame-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  clip-path: polygon(
+    18px 0,
+    calc(100% - 18px) 0,
+    100% 18px,
+    100% calc(100% - 18px),
+    calc(100% - 18px) 100%,
+    18px 100%,
+    0 calc(100% - 18px),
+    0 18px,
+    18px 0,
+    18.6px 1.5px,
+    1.5px 18.6px,
+    1.5px calc(100% - 18.6px),
+    18.6px calc(100% - 1.5px),
+    calc(100% - 18.6px) calc(100% - 1.5px),
+    calc(100% - 1.5px) calc(100% - 18.6px),
+    calc(100% - 1.5px) 18.6px,
+    calc(100% - 18.6px) 1.5px,
+    18.6px 1.5px
+  );
+  background: linear-gradient(
+    180deg,
+    var(--gr-accent-bright) 0%,
+    var(--gr-border-color) 28%,
+    rgba(var(--gr-accent-rgb), 0.5) 50%,
+    var(--gr-border-color) 74%,
+    var(--gr-accent-bright) 100%
+  );
+}
+
+/* 四角发光机甲护角装甲 SVG */
+.game-result-corner {
+  position: absolute;
+  width: 112px;
+  height: 112px;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+
+.game-result-corner--tl {
+  top: -10px;
+  left: -10px;
+}
+
+.game-result-corner--tr {
+  top: -10px;
+  right: -10px;
+  transform: scaleX(-1);
+}
+
+.game-result-corner--bl {
+  bottom: -10px;
+  left: -10px;
+  transform: scaleY(-1);
+}
+
+.game-result-corner--br {
+  bottom: -10px;
+  right: -10px;
+  transform: scale(-1, -1);
+}
+
+/* 面板内容主体 */
+.game-result-body {
+  position: relative;
+  z-index: 2;
+  padding: 28px 34px 30px;
+  animation: gameResultCardPop 0.2s ease-out;
+}
+
+.game-result-overlay--lose .game-result-body {
+  padding-top: 40px;
+}
+
+/* 顶部 5 颗 3D 立体金星 */
+.game-result-hero-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.game-result-hero-star {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.game-result-hero-star--lit {
+  filter: drop-shadow(0 3px 10px rgba(255, 196, 38, 0.52));
+}
+
+/* 主标题 */
+.game-result-title {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(26px, 2.5vw, 35px);
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: 1.5px;
+  color: var(--gr-title-color);
+  text-shadow: var(--gr-title-shadow);
+}
+
+/* 副标题引用横幅 『 ... 』 */
+.game-result-subtitle {
+  position: relative;
+  margin: 14px 0 18px;
+  padding: 9px 26px;
+  border-radius: 6px;
+  border: 1px solid var(--gr-sub-border);
+  background: var(--gr-sub-bg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  box-sizing: border-box;
+}
+
+.game-result-quote {
+  position: absolute;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--gr-sub-quote);
+  font-weight: 600;
+  pointer-events: none;
+  user-select: none;
+}
+
+.game-result-quote--open {
+  top: 8px;
+  left: 10px;
+}
+
+.game-result-quote--close {
+  right: 10px;
+  bottom: 8px;
+}
+
+.game-result-subtitle-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--gr-sub-text);
+  filter: drop-shadow(0 0 6px rgba(var(--gr-accent-rgb), 0.45));
+}
+
+.game-result-subtitle-text {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.3px;
+  color: var(--gr-sub-text);
+  text-align: center;
+}
+
+/* 2x2 数据仪表盘网格 */
+.game-result-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.game-result-card {
+  --card-bar-color: var(--gr-card-bar);
+  --card-icon-color: var(--gr-card-icon);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px 13px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: linear-gradient(
+    145deg,
+    rgba(36, 50, 54, 0.24) 0%,
+    rgba(14, 21, 25, 0.34) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+  box-sizing: border-box;
+  min-height: 72px;
+}
+
+.game-result-overlay--lose .game-result-card {
+  background: linear-gradient(
+    145deg,
+    rgba(42, 38, 44, 0.26) 0%,
+    rgba(16, 15, 20, 0.36) 100%
+  );
+}
+
+/* 左侧竖向发光能量条 */
+.game-result-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3.5px;
+  border-radius: 0 3px 3px 0;
+  background: var(--card-bar-color);
+  box-shadow: 0 0 10px var(--card-bar-color);
+}
+
+/* 失败主因高亮警示卡（超时 00:00 或钱包归零） */
+.game-result-card--danger {
+  --card-bar-color: #ff3e4d;
+  --card-icon-color: #ff4757;
+  border-color: rgba(255, 78, 90, 0.4);
+  background: linear-gradient(
+    145deg,
+    rgba(86, 18, 26, 0.34) 0%,
+    rgba(38, 10, 15, 0.46) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 145, 152, 0.18),
+    inset 0 0 22px rgba(255, 52, 68, 0.12),
+    0 4px 14px rgba(0, 0, 0, 0.2);
+}
+
+.game-result-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.game-result-card-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(224, 234, 238, 0.8);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.3px;
+  margin-bottom: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-result-card-value {
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.5px;
+}
+
+.game-result-card--danger .game-result-card-value {
+  color: #ff4757;
+  text-shadow: 0 0 14px rgba(255, 68, 84, 0.45);
+}
+
+.game-result-card-unit {
+  font-size: 16px;
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+/* 评分文字：完美入库 // 98% 或 失败原因文字 */
+.game-result-card-value--text {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.game-result-score-sep {
+  color: rgba(72, 243, 179, 0.68);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.game-result-score-pct {
+  color: #48f3b3;
+  font-weight: 800;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12px rgba(56, 242, 168, 0.42);
+}
+
+/* 复用项目原有 PNG 图标并赋予纯净霓虹着色与辉光 */
+.game-result-mask-icon {
+  display: inline-block;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background-color: var(--card-icon-color);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  filter: drop-shadow(0 0 8px rgba(var(--gr-accent-rgb), 0.35));
+}
+
+.game-result-card--danger .game-result-mask-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 71, 87, 0.5));
+}
+
+.game-result-svg-badge {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--card-icon-color);
+  filter: drop-shadow(0 0 8px rgba(var(--gr-accent-rgb), 0.35));
+}
+
+/* 底部双机甲切角按钮区 */
+.game-result-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.game-result-btn {
+  position: relative;
+  height: 48px;
+  padding: 0 18px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #f3f7f8;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  transition: transform 0.14s ease, filter 0.18s ease;
+  user-select: none;
+}
+
+.game-result-btn:hover {
+  filter: brightness(1.09);
+  transform: translateY(-1px);
+}
+
+.game-result-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.game-result-btn--primary-win {
+  filter: drop-shadow(0 6px 18px rgba(38, 228, 154, 0.36));
+}
+
+.game-result-btn--primary-win:hover {
+  filter: brightness(1.08) drop-shadow(0 8px 22px rgba(46, 240, 164, 0.5));
+}
+
+.game-result-btn--primary-lose {
+  filter: drop-shadow(0 6px 18px rgba(255, 78, 38, 0.4));
+}
+
+.game-result-btn--primary-lose:hover {
+  filter: brightness(1.08) drop-shadow(0 8px 22px rgba(255, 92, 48, 0.54));
+}
+
+.game-result-btn-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.game-result-btn-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 20, 14, 0.45);
+}
+
+/* 关卡选择展开抽屉（跟随胜/负主题色） */
+.game-result-levels {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px 18px;
+  position: relative;
+  clip-path: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    0 calc(100% - 12px),
+    0 12px
+  );
+  background: rgba(10, 16, 20, 0.46);
+  backdrop-filter: blur(11px) saturate(145%);
+  -webkit-backdrop-filter: blur(11px) saturate(145%);
+  box-shadow:
+    inset 0 0 0 1px rgba(var(--gr-accent-rgb), 0.32),
+    0 12px 30px rgba(0, 0, 0, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.game-result-level-chip {
+  min-width: 72px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f2f6f8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.game-result-level-chip:hover:not(:disabled),
+.game-result-level-chip--current {
+  border-color: var(--gr-accent);
+  background: rgba(var(--gr-accent-rgb), 0.16);
+  color: var(--gr-accent-bright);
+  box-shadow: 0 0 12px rgba(var(--gr-accent-rgb), 0.22);
+}
+
+.game-result-level-chip:disabled {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  color: rgba(255, 255, 255, 0.28);
+  cursor: not-allowed;
+}
+
+@media (max-width: 560px) {
+  .game-result-body {
+    padding: 22px 18px 22px;
+  }
+  .game-result-overlay--lose .game-result-body {
+    padding-top: 28px;
+  }
+  .game-result-grid {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .game-result-card {
+    min-height: 62px;
+    padding: 10px 14px 10px 16px;
+  }
+  .game-result-hero-star {
+    width: 28px;
+    height: 28px;
+  }
+  .game-result-actions {
+    gap: 10px;
+  }
+  .game-result-exit-pill {
+    top: 16px;
+    right: 16px;
+    height: 34px;
+    padding: 0 12px 0 9px;
+    font-size: 12px;
+  }
+}

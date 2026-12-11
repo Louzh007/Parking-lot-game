@@ -600,7 +600,7 @@ const GameCar = ({
     // 悬挂视觉动画
     update_xuangua(step, activeKeys);
     update_xuangua_zuoyou(step, activeKeys);
-  });
+  }, -0.5);
 
   return (
     // ✅ RigidBody 负责物理位置和碰撞

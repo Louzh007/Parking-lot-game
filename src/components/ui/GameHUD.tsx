@@ -2,7 +2,8 @@ import React from "react";
 import "./GameHUD.css";
 import { useGameTimerStore } from "../state";
 
-const POPUP_IMG = "./image/result_popup/";
+const BASE_IMG = `${import.meta.env.BASE_URL}image/`;
+const POPUP_IMG = `${BASE_IMG}result_popup/`;
 
 function formatMmSs(totalSec: number) {
   const s = Math.max(0, Math.floor(totalSec));
@@ -39,58 +40,371 @@ interface GameHUDProps {
 }
 
 // =================================================================
-// --- 结算弹窗：切图 + 布局 ---
+// --- 结算弹窗：纯前端机甲切角 SVG + 网格毛玻璃 + 复用图标霓虹着色 ---
 // =================================================================
 
-const ImageChromeButton = ({
-  idleUrl,
-  hoverUrl,
+function computeWinScore(
+  collisionCount: number,
+  remainingTime: number,
+  timeLimitSec: number,
+) {
+  const timeRatio = Math.max(
+    0,
+    Math.min(1, remainingTime / Math.max(1, timeLimitSec)),
+  );
+  if (collisionCount === 0) {
+    return {
+      label: "完美入库",
+      percent: Math.min(100, 94 + Math.round(timeRatio * 6)),
+    };
+  }
+  if (collisionCount === 1) {
+    return {
+      label: "稳健入库",
+      percent: 80 + Math.round(timeRatio * 8),
+    };
+  }
+  if (collisionCount === 2) {
+    return {
+      label: "惊险入库",
+      percent: 66 + Math.round(timeRatio * 8),
+    };
+  }
+  return {
+    label: "极限入库",
+    percent: Math.max(
+      45,
+      58 - (collisionCount - 3) * 6 + Math.round(timeRatio * 5),
+    ),
+  };
+}
+
+/** 四角机甲发光护角装甲条（等距 45° 斜切，镜像复用于四个角，零拉伸失真） */
+function ResultCornerBracket({
+  position,
+  isWin,
+}: {
+  position: "tl" | "tr" | "bl" | "br";
+  isWin: boolean;
+}) {
+  const glowId = `gr-corner-glow-${position}`;
+  const gradId = `gr-corner-grad-${position}`;
+  const stopStart = isWin ? "#8affd4" : "#ffab82";
+  const stopMid = isWin ? "#2ee89f" : "#ff5a2a";
+  const stopEnd = isWin ? "#14be7e" : "#e63619";
+  const armorPath =
+    "M 94 10 L 87 3 L 25.1 3 L 3 25.1 L 3 87 L 10 94 L 10 88.5 L 6.8 85.3 L 6.8 26.7 L 26.7 6.8 L 85.3 6.8 L 88.5 10 Z";
+
+  return (
+    <svg
+      className={`game-result-corner game-result-corner--${position}`}
+      viewBox="0 0 112 112"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <filter id={glowId} x="-35%" y="-35%" width="170%" height="170%">
+          <feGaussianBlur stdDeviation="3.6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={stopStart} />
+          <stop offset="45%" stopColor={stopMid} />
+          <stop offset="100%" stopColor={stopEnd} />
+        </linearGradient>
+      </defs>
+      <path
+        d={armorPath}
+        fill={`url(#${gradId})`}
+        opacity="0.48"
+        filter={`url(#${glowId})`}
+      />
+      <path
+        d={armorPath}
+        fill={`url(#${gradId})`}
+        stroke={stopStart}
+        strokeOpacity="0.65"
+        strokeWidth="0.6"
+      />
+    </svg>
+  );
+}
+
+/** 顶部 3D 棱面立体金星 */
+function GoldStar3D({ lit }: { lit: boolean }) {
+  if (!lit) {
+    return (
+      <svg
+        className="game-result-hero-star"
+        viewBox="0 0 36 36"
+        fill="none"
+        aria-hidden="true"
+      >
+        <polygon
+          points="18,2.8 22,12.5 32.46,13.3 24.47,20.1 26.93,30.3 18,24.8 9.07,30.3 11.53,20.1 3.54,13.3 14,12.5"
+          fill="rgba(255, 255, 255, 0.1)"
+          stroke="rgba(255, 255, 255, 0.22)"
+          strokeWidth="1"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      className="game-result-hero-star game-result-hero-star--lit"
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* 10 个中心辐射三角棱面，营造真实 3D 金属立体折光 */}
+      <polygon points="18,18 14,12.5 18,2.8" fill="#fff7b8" />
+      <polygon points="18,18 18,2.8 22,12.5" fill="#ffd848" />
+      <polygon points="18,18 22,12.5 32.46,13.3" fill="#ffe97d" />
+      <polygon points="18,18 32.46,13.3 24.47,20.1" fill="#f3a812" />
+      <polygon points="18,18 24.47,20.1 26.93,30.3" fill="#f8bf29" />
+      <polygon points="18,18 26.93,30.3 18,24.8" fill="#cd7606" />
+      <polygon points="18,18 18,24.8 9.07,30.3" fill="#e19c12" />
+      <polygon points="18,18 9.07,30.3 11.53,20.1" fill="#d98509" />
+      <polygon points="18,18 11.53,20.1 3.54,13.3" fill="#f6b51d" />
+      <polygon points="18,18 3.54,13.3 14,12.5" fill="#fff099" />
+      <polygon
+        points="18,2.8 22,12.5 32.46,13.3 24.47,20.1 26.93,30.3 18,24.8 9.07,30.3 11.53,20.1 3.54,13.3 14,12.5"
+        stroke="rgba(255, 249, 206, 0.72)"
+        strokeWidth="0.65"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** 胜利卡片右下角「评分 / SCORE」三星拱顶 + 五小星徽章 */
+function WinScoreEmblem({ filledStars }: { filledStars: number }) {
+  const starPath =
+    "M0,-5.2 L1.45,-1.65 L5.25,-1.3 L2.35,1.2 L3.22,4.95 L0,2.95 L-3.22,4.95 L-2.35,1.2 L-5.25,-1.3 L-1.45,-1.65 Z";
+  return (
+    <div className="game-result-svg-badge" aria-hidden="true">
+      <svg width="42" height="34" viewBox="0 0 42 34" fill="none">
+        {/* 上方拱形三主星 */}
+        <path
+          d={starPath}
+          transform="translate(10.5 14.5) scale(0.92)"
+          fill="currentColor"
+          opacity={filledStars >= 2 ? 0.92 : 0.28}
+        />
+        <path
+          d={starPath}
+          transform="translate(21 9.5) scale(1.28)"
+          fill="currentColor"
+        />
+        <path
+          d={starPath}
+          transform="translate(31.5 14.5) scale(0.92)"
+          fill="currentColor"
+          opacity={filledStars >= 4 ? 0.92 : 0.28}
+        />
+        {/* 下方五颗迷你评分星 */}
+        {[0, 1, 2, 3, 4].map((idx) => (
+          <path
+            key={idx}
+            d={starPath}
+            transform={`translate(${6.6 + idx * 7.2} 28) scale(0.5)`}
+            fill="currentColor"
+            opacity={idx < filledStars ? 0.95 : 0.22}
+          />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+/** 失败卡片右下角「失败原因 / CAUSE」时钟告警徽章 */
+function LoseCauseEmblem({ isBankrupt }: { isBankrupt: boolean }) {
+  return (
+    <div className="game-result-svg-badge" aria-hidden="true">
+      {isBankrupt ? (
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <path
+            d="M5 9.5C5 7.84 6.34 6.5 8 6.5H23C24.1 6.5 25 7.4 25 8.5V11.5H19.5C17.57 11.5 16 13.07 16 15C16 16.93 17.57 18.5 19.5 18.5H25V21.5C25 23.16 23.66 24.5 22 24.5H8C6.34 24.5 5 23.16 5 21.5V9.5Z"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+          <circle cx="19.8" cy="15" r="1.4" fill="currentColor" />
+          <path
+            d="M24.5 18.5L29.5 27.2H19.5L24.5 18.5Z"
+            fill="#1b181b"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M24.5 22V24.3M24.5 25.8H24.52"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
+      ) : (
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <path
+            d="M22.8 18.2A9.8 9.8 0 1 0 14.5 24.7"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14.5 9.8V15.2L17.8 17.2"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M24.2 17.8L29.6 27H18.8L24.2 17.8Z"
+            fill="currentColor"
+          />
+          <path
+            d="M24.2 21.2V23.6"
+            stroke="#1b1618"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+          />
+          <circle cx="24.2" cy="25.3" r="0.95" fill="#1b1618" />
+        </svg>
+      )}
+    </div>
+  );
+}
+
+/** 纯前端机甲切角按钮（替代旧版拉伸 PNG 按钮切图） */
+function MechaActionButton({
+  variant,
+  active = false,
+  accentWin = true,
   onClick,
   children,
-  textColor = "#f2f2f2",
-  style,
 }: {
-  idleUrl: string;
-  hoverUrl: string;
+  variant: "secondary" | "primary-win" | "primary-lose";
+  active?: boolean;
+  accentWin?: boolean;
   onClick: () => void;
   children: React.ReactNode;
-  textColor?: string;
-  style?: React.CSSProperties;
-}) => {
-  const [hover, setHover] = React.useState(false);
+}) {
+  const uid = React.useId().replace(/:/g, "");
+  const fillId = `gr-btn-fill-${uid}`;
+  const strokeId = `gr-btn-stroke-${uid}`;
+
+  const shapePath =
+    "M 12.5 1.25 L 207.5 1.25 L 218.75 12.5 L 218.75 39.5 L 211.5 46.75 L 8.5 46.75 L 1.25 39.5 L 1.25 12.5 Z";
+
+  const activeStroke = accentWin
+    ? "rgba(82, 245, 178, 0.78)"
+    : "rgba(255, 118, 76, 0.78)";
+
   return (
     <button
       type="button"
       onClick={onClick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{
-        flex: 1,
-        minHeight: 48,
-        border: "none",
-        cursor: "pointer",
-        padding: "9px 40px",
-        color: textColor,
-        fontSize: 15,
-        fontWeight: 700,
-        letterSpacing: 1,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 12,
-        backgroundImage: `url(${hover ? hoverUrl : idleUrl})`,
-        backgroundSize: "100% 100%",
-        backgroundRepeat: "no-repeat",
-        backgroundPosition: "center",
-        transition: "filter 0.15s ease",
-        filter: hover ? "brightness(1.06)" : "none",
-        ...style,
-      }}
+      className={`game-result-btn ${
+        variant === "primary-win"
+          ? "game-result-btn--primary-win"
+          : variant === "primary-lose"
+            ? "game-result-btn--primary-lose"
+            : ""
+      }`}
     >
-      {children}
+      <svg
+        className="game-result-btn-bg"
+        viewBox="0 0 220 48"
+        preserveAspectRatio="none"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          {variant === "secondary" && (
+            <>
+              <linearGradient id={fillId} x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="rgba(66, 78, 86, 0.38)" />
+                <stop offset="100%" stopColor="rgba(26, 33, 40, 0.52)" />
+              </linearGradient>
+              <linearGradient id={strokeId} x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop
+                  offset="0%"
+                  stopColor={active ? activeStroke : "rgba(255,255,255,0.34)"}
+                />
+                <stop
+                  offset="100%"
+                  stopColor={active ? activeStroke : "rgba(255,255,255,0.14)"}
+                />
+              </linearGradient>
+            </>
+          )}
+          {variant === "primary-win" && (
+            <>
+              <linearGradient id={fillId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#0f9f6e" />
+                <stop offset="50%" stopColor="#1fd092" />
+                <stop offset="100%" stopColor="#0e9969" />
+              </linearGradient>
+              <linearGradient id={strokeId} x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#9effdd" />
+                <stop offset="100%" stopColor="#26d695" />
+              </linearGradient>
+            </>
+          )}
+          {variant === "primary-lose" && (
+            <>
+              <linearGradient id={fillId} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#dd3d12" />
+                <stop offset="50%" stopColor="#fb5926" />
+                <stop offset="100%" stopColor="#d92919" />
+              </linearGradient>
+              <linearGradient id={strokeId} x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stopColor="#ffbfa3" />
+                <stop offset="100%" stopColor="#ff4f24" />
+              </linearGradient>
+            </>
+          )}
+        </defs>
+
+        <path
+          d={shapePath}
+          fill={`url(#${fillId})`}
+          stroke={`url(#${strokeId})`}
+          strokeWidth="1.4"
+        />
+
+        {/* 斜向流光高光切面 */}
+        <polygon
+          points="78,2 132,2 106,46 52,46"
+          fill={
+            variant === "secondary"
+              ? "rgba(255, 255, 255, 0.045)"
+              : "rgba(255, 255, 255, 0.12)"
+          }
+        />
+
+        {/* 顶部精细内高光边 */}
+        <path
+          d="M 15 3.4 L 205 3.4"
+          stroke={
+            variant === "secondary"
+              ? "rgba(255, 255, 255, 0.15)"
+              : "rgba(255, 255, 255, 0.42)"
+          }
+          strokeWidth="0.9"
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="game-result-btn-content">{children}</span>
     </button>
   );
-};
+}
 
 const GameResultUI = ({
   result,
@@ -133,348 +447,253 @@ const GameResultUI = ({
 }) => {
   const isWin = result === "win";
   const [showLevelPicker, setShowLevelPicker] = React.useState(false);
-  const accent = isWin ? "#39ff9c" : "#ff7a21";
-  const titlecolor = isWin ? "#F1F1F1" : "#FFECEC";
-  const titleGlow = isWin
-    ? "0 0 22px rgba(57,255,156,0.75)"
-    : "0 0 22px rgba(255,120,80,0.85)";
-  const subBorder = isWin
-    ? "rgba(57,255,156,0.3)"
-    : "rgba(255, 110, 132, 0.30)";
-  const subBackground = isWin
-    ? "rgba(15, 58, 36, 0.2)"
-    : "rgba(15, 20, 17, 0.2)";
-  const subTextColor = isWin ? "#51FF33" : "#FF6E84";
 
   const elapsedSec = Math.max(0, timeLimitSec - remainingTime);
-  const perfectionFilled = Math.max(0, Math.min(5, 5 - collisionCount));
+  const perfectionFilled = Math.max(1, Math.min(5, 5 - collisionCount));
+  const winScore = computeWinScore(collisionCount, remainingTime, timeLimitSec);
+
+  const isTimeoutLose = !isWin && remainingTime <= 0;
+  const isBankruptLose = !isWin && !isTimeoutLose && wallet <= 0;
+  const loseCauseText = isTimeoutLose
+    ? "超时未入库"
+    : isBankruptLose
+      ? "赔偿金耗尽"
+      : loseText.includes("时间")
+        ? "超时未入库"
+        : "挑战未完成";
+
+  const activeSubText = (isWin ? winSubText : loseSubText).trim();
 
   return (
     <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 16,
-        background: "rgba(0,0,0,0.72)",
-        backdropFilter: "blur(6px)",
-        WebkitBackdropFilter: "blur(6px)",
-        zIndex: 2000,
-        fontFamily: "'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-      }}
+      className={`game-result-overlay ${
+        isWin ? "game-result-overlay--win" : "game-result-overlay--lose"
+      }`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isWin ? "成功结算" : "失败结算"}
     >
-      <div
-        style={{
-          width: "min(600px, 94vw)",
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
-        <div
-          style={{
-            position: "relative" /* 相对定位 */,
-            width: "min(560px, 94vw)",
-            maxHeight: "min(90vh, 720px)",
-            overflow: "auto",
-            // borderRadius: 8,
-            // boxShadow: "0 12px 48px rgba(0,0,0,0.2)",
-            // backgroundImage: `url(${POPUP_IMG}${isWin ? "win_popup_bg.png" : "lose_popup_bg.png"})`,
-            // backgroundSize: "100% 100%",
-            // backgroundPosition: "center",
-            // background: isWin
-            //   ? "rgba(15, 20, 17, 0.0);"
-            //   : "rgba(22, 16, 16, 0.0)",
-            // border: isWin
-            //   ? "1px solid rgba(57, 255, 156, 0.05)"
-            //   : "1px solid rgba(255, 120, 80, 0.05)",
-          }}
+      {!isCustomLevel && (
+        <button
+          type="button"
+          className="game-result-exit-pill"
+          onClick={onExit}
         >
-          {/* <button
-            type="button"
-            onClick={onExit}
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 58,
-              zIndex: 2,
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-              padding: "6px 8px",
-              border: "none",
-              background: "transparent",
-              color: isWin ? "#39FF9C" : "#FF8F73",
-              fontSize: 14,
-              fontWeight: 400,
-              cursor: "pointer",
-            }}
-          >
-            <img
-              src={`${POPUP_IMG}${isWin ? "win_icon_back.png" : "lose_icon_back.png"}`}
-              alt=""
-              style={{ width: 16, height: 18, objectFit: "contain" }}
-            />
-            返回展厅
-          </button> */}
+          <img src={`${BASE_IMG}arrow-left-s-line.svg`} alt="" />
+          <span>返回展厅</span>
+        </button>
+      )}
 
-          <div style={{ padding: "8px 72px 32px" }}>
-            <h1
-              style={{
-                marginTop: 12,
-                textAlign: "center",
-                fontSize: "36px",
-                fontWeight: 900,
-                color: titlecolor,
-                letterSpacing: 2,
-                lineHeight: 1.35,
-                textShadow: titleGlow,
-              }}
-            >
-              {isWin ? winText : loseText}
-            </h1>
+      <div className="game-result-stack">
+        <div className="game-result-panel">
+          <div className="game-result-glass" aria-hidden="true" />
+          <div className="game-result-grid-tex" aria-hidden="true" />
+          <div className="game-result-frame-ring" aria-hidden="true" />
 
-            <div
-              style={{
-                margin: "8px auto 20px",
-                padding: "8px 16px",
-                width: "100%",
-                boxSizing: "border-box",
-                maxWidth: "100%",
-                borderRadius: 3,
-                border: `1px solid ${subBorder}`,
-                background: subBackground,
-                justifyContent: "center",
-                display: "flex",
-                alignItems: "flex-end",
-                gap: 8,
-              }}
-            >
-              <img
-                src={`${POPUP_IMG}${isWin ? "win_icon_subtitle.png" : "lose_icon_subtitle.png"}`}
-                alt=""
-                style={{
-                  width: 16,
-                  height: 16,
-                  objectFit: "contain",
-                  flexShrink: 0,
-                  marginTop: 2,
-                  marginLeft: 4,
-                  marginBottom: 2,
-                }}
-              />
-              <span
-                style={{ fontSize: 13, color: subTextColor, lineHeight: 1.5 }}
+          <ResultCornerBracket position="tl" isWin={isWin} />
+          <ResultCornerBracket position="tr" isWin={isWin} />
+          <ResultCornerBracket position="bl" isWin={isWin} />
+          <ResultCornerBracket position="br" isWin={isWin} />
+
+          <div className="game-result-body">
+            {isWin && (
+              <div
+                className="game-result-hero-stars"
+                aria-label={`评分 ${perfectionFilled} 星`}
               >
-                {isWin ? winSubText : loseSubText}
-              </span>
-            </div>
-
-            {isWin ? (
-              <>
-                <ResultStatRow
-                  labelCn="消耗时间"
-                  labelEn="TIME"
-                  value={formatMmSs(elapsedSec)}
-                  iconSrc={`${POPUP_IMG}win_icon_timer.png`}
-                  accent={accent}
-                />
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "stretch",
-                    gap: 0,
-                    marginBottom: 10,
-                    background: "rgba(0,0,0,0.35)",
-                    borderLeft: `3px solid ${accent}`,
-                    borderRadius: 0,
-                    padding: "12px 24px",
-                  }}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: "#aaaaaa",
-                        marginBottom: 4,
-                      }}
-                    >
-                      钱包余额 / WALLET
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 20,
-                        fontWeight: 800,
-                        color: accent,
-                        fontVariantNumeric: "tabular-nums",
-                      }}
-                    >
-                      {wallet}
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      width: 1,
-                      alignSelf: "stretch",
-                      background: "rgba(255,255,255,0.12)",
-                      margin: "0 12px",
-                    }}
-                  />
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: "#aaaaaa",
-                        marginBottom: 4,
-                      }}
-                    >
-                      碰撞次数 / COLLISION
-                    </div>
-                    <div
-                      style={{ fontSize: 20, fontWeight: 800, color: accent }}
-                    >
-                      {collisionCount} 次
-                    </div>
-                  </div>
-                  <img
-                    src={`${POPUP_IMG}win_icon_wallet.png`}
-                    alt=""
-                    style={{
-                      width: 30,
-                      height: 30,
-                      objectFit: "contain",
-                      alignSelf: "center",
-                    }}
-                  />
-                </div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    marginBottom: 10,
-                    background: "rgba(0,0,0,0.35)",
-                    borderLeft: `3px solid ${accent}`,
-                    borderRadius: 0,
-                    padding: "12px 24px",
-                  }}
-                >
-                  <div style={{ flex: 1 }}>
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: "#aaaaaa",
-                        marginBottom: 6,
-                      }}
-                    >
-                      评分 / SCORE
-                    </div>
-                    <div style={{ display: "flex", gap: 5 }}>
-                      {[0, 1, 2, 3, 4].map((i) => (
-                        <img
-                          key={i}
-                          src={
-                            i < perfectionFilled
-                              ? "./image/star-s-fill_light.png"
-                              : "./image/star-s-fill_normal.png"
-                          }
-                          alt=""
-                          style={{
-                            width: 22,
-                            height: 22,
-                            objectFit: "contain",
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <img
-                    src={`${POPUP_IMG}win_icon_perfection.png`}
-                    alt=""
-                    style={{ width: 30, height: 30, objectFit: "contain" }}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <ResultStatRow
-                  labelCn="剩余时间"
-                  labelEn="TIME"
-                  value={formatMmSs(remainingTime)}
-                  iconSrc={`${POPUP_IMG}lose_icon_timer.png`}
-                  accent={accent}
-                />
-                <ResultStatRow
-                  labelCn="碰撞次数"
-                  labelEn="COLLISION"
-                  value={`${collisionCount} 次`}
-                  iconSrc={`${POPUP_IMG}lose_icon_collision.png`}
-                  accent={accent}
-                />
-                <ResultStatRow
-                  labelCn="钱包余额"
-                  labelEn="WALLET"
-                  value={`${wallet}`}
-                  iconSrc={`${POPUP_IMG}lose_icon_wallet.png`}
-                  accent={accent}
-                />
-              </>
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <GoldStar3D key={idx} lit={idx < perfectionFilled} />
+                ))}
+              </div>
             )}
 
-            <div
-              style={{
-                display: "flex",
-                gap: 10,
-                marginTop: 32,
-                alignItems: "stretch",
-              }}
-            >
-              <ImageChromeButton
-                idleUrl={`${POPUP_IMG}btn_select_level_idle.png`}
-                hoverUrl={`${POPUP_IMG}btn_select_level_hover.png`}
+            <h1 className="game-result-title">{isWin ? winText : loseText}</h1>
+
+            {activeSubText.length > 0 && (
+              <div className="game-result-subtitle">
+                <span
+                  className="game-result-quote game-result-quote--open"
+                  aria-hidden="true"
+                >
+                  『
+                </span>
+                {isWin ? (
+                  <svg
+                    className="game-result-subtitle-icon"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="6.2" cy="17.8" r="2.2" />
+                    <path d="M4 10.6v2.8a6.6 6.6 0 0 1 6.6 6.6h2.8c0-5.19-4.21-9.4-9.4-9.4Zm0-5.6v2.8c6.74 0 12.2 5.46 12.2 12.2H19c0-8.28-6.72-15-15-15Z" />
+                  </svg>
+                ) : (
+                  <svg
+                    className="game-result-subtitle-icon"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path d="M12.87 3.5a1 1 0 0 0-1.74 0L2.55 18.5A1 1 0 0 0 3.42 20h17.16a1 1 0 0 0 .87-1.5L12.87 3.5ZM11 9h2v5h-2V9Zm0 6.8h2v2h-2v-2Z" />
+                  </svg>
+                )}
+                <span className="game-result-subtitle-text">
+                  {activeSubText}
+                </span>
+                <span
+                  className="game-result-quote game-result-quote--close"
+                  aria-hidden="true"
+                >
+                  』
+                </span>
+              </div>
+            )}
+
+            <div className="game-result-grid">
+              {isWin ? (
+                <>
+                  <ResultStatCard
+                    labelCn="消耗时间"
+                    labelEn="TIME"
+                    value={formatMmSs(elapsedSec)}
+                    maskIconUrl={`${POPUP_IMG}win_icon_timer.png`}
+                  />
+                  <ResultStatCard
+                    labelCn="碰撞次数"
+                    labelEn="COLLISION"
+                    value={
+                      <>
+                        {collisionCount}
+                        <span className="game-result-card-unit">次</span>
+                      </>
+                    }
+                    maskIconUrl={`${POPUP_IMG}lose_icon_collision.png`}
+                  />
+                  <ResultStatCard
+                    labelCn="钱包余额"
+                    labelEn="WALLET"
+                    value={String(wallet)}
+                    maskIconUrl={`${POPUP_IMG}win_icon_wallet.png`}
+                  />
+                  <ResultStatCard
+                    labelCn="评分"
+                    labelEn="SCORE"
+                    isTextValue
+                    value={
+                      <>
+                        <span>{winScore.label}</span>
+                        <span className="game-result-score-sep">//</span>
+                        <span className="game-result-score-pct">
+                          {winScore.percent}%
+                        </span>
+                      </>
+                    }
+                    customIcon={<WinScoreEmblem filledStars={perfectionFilled} />}
+                  />
+                </>
+              ) : (
+                <>
+                  <ResultStatCard
+                    labelCn="剩余时间"
+                    labelEn="TIME"
+                    value={formatMmSs(remainingTime)}
+                    maskIconUrl={`${POPUP_IMG}lose_icon_timer.png`}
+                    danger={isTimeoutLose}
+                  />
+                  <ResultStatCard
+                    labelCn="碰撞次数"
+                    labelEn="COLLISION"
+                    value={
+                      <>
+                        {collisionCount}
+                        <span className="game-result-card-unit">次</span>
+                      </>
+                    }
+                    maskIconUrl={`${POPUP_IMG}lose_icon_collision.png`}
+                  />
+                  <ResultStatCard
+                    labelCn="钱包余额"
+                    labelEn="WALLET"
+                    value={String(wallet)}
+                    maskIconUrl={`${POPUP_IMG}lose_icon_wallet.png`}
+                    danger={isBankruptLose}
+                  />
+                  <ResultStatCard
+                    labelCn="失败原因"
+                    labelEn="CAUSE"
+                    isTextValue
+                    value={loseCauseText}
+                    customIcon={<LoseCauseEmblem isBankrupt={isBankruptLose} />}
+                  />
+                </>
+              )}
+            </div>
+
+            <div className="game-result-actions">
+              <MechaActionButton
+                variant="secondary"
+                active={showLevelPicker && !isCustomLevel}
+                accentWin={isWin}
                 onClick={
                   isCustomLevel
                     ? onExit
                     : () => setShowLevelPicker((prev) => !prev)
                 }
-                textColor="#e8e8e8"
               >
-                <img
-                  src={`${POPUP_IMG}icon_select_level.png`}
-                  alt=""
-                  style={{ width: 18, height: 18, objectFit: "contain" }}
-                />
-                {isCustomLevel ? "返回编辑" : "选择关卡"}
-              </ImageChromeButton>
-              <ImageChromeButton
-                idleUrl={`${POPUP_IMG}${isWin ? "win_btn_primary_idle.png" : "lose_btn_primary_idle.png"}`}
-                hoverUrl={`${POPUP_IMG}${isWin ? "win_btn_primary_hover.png" : "lose_btn_primary_hover.png"}`}
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  {[1.5, 6.4, 11.3].map((y) =>
+                    [1.5, 6.4, 11.3].map((x) => (
+                      <rect
+                        key={`${x}-${y}`}
+                        x={x}
+                        y={y}
+                        width="3.2"
+                        height="3.2"
+                        rx="0.7"
+                        opacity="0.88"
+                      />
+                    )),
+                  )}
+                </svg>
+                <span>{isCustomLevel ? "返回编辑" : "选择关卡"}</span>
+              </MechaActionButton>
+
+              <MechaActionButton
+                variant={isWin ? "primary-win" : "primary-lose"}
                 onClick={isWin ? onNextLevel : onRetry}
-                textColor={isWin ? "#ffffff" : "#111111"}
               >
                 {isWin ? (
-                  isLastLevel ? (
-                    "重新开始"
-                  ) : (
-                    "下一关"
-                  )
+                  <span>{isLastLevel ? "重新开始" : "下一关"}</span>
                 ) : (
                   <>
-                    <img
-                      src={`${POPUP_IMG}icon_retry.png`}
-                      alt=""
-                      style={{ width: 18, height: 18, objectFit: "contain" }}
-                    />
-                    再来一次
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M3.8 11.5a8.4 8.4 0 1 0 2.4-5.9L3.5 8.2" />
+                      <path d="M3.5 3.6v4.6h4.6" />
+                    </svg>
+                    <span>再来一次</span>
                   </>
                 )}
-              </ImageChromeButton>
+              </MechaActionButton>
             </div>
           </div>
         </div>
+
         {showLevelPicker && !isCustomLevel && (
           <LevelPickerRow
             totalLevels={totalLevels}
@@ -503,139 +722,79 @@ function LevelPickerRow({
   onPickLevel: (levelIndex: number) => void;
 }) {
   return (
-    <div
-      style={{
-        width: "min(530px)",
-        padding: "16px 14px",
-        background: "rgba(0,0,0,0.6)",
-        border: "1px solid rgba(255,255,255,0.1)",
-        borderRadius: 4,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 14,
-        flexWrap: "wrap",
-      }}
-    >
+    <div className="game-result-levels" role="group" aria-label="选择关卡">
       {Array.from({ length: totalLevels }, (_, idx) => {
         const unlocked = idx <= maxUnlockedLevelIndex;
+        const isCurrent = idx === currentLevelIndex;
         return (
-          <LevelPickButton
+          <button
             key={idx}
-            label={`关卡-${idx + 1}`}
-            isCurrent={idx === currentLevelIndex}
+            type="button"
             disabled={!unlocked}
+            className={`game-result-level-chip ${
+              isCurrent ? "game-result-level-chip--current" : ""
+            }`}
             onClick={() => {
               if (!unlocked) return;
               onPickLevel(idx);
             }}
-          />
+          >
+            关卡-{idx + 1}
+          </button>
         );
       })}
     </div>
   );
 }
 
-function LevelPickButton({
-  label,
-  isCurrent,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  isCurrent: boolean;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  const [hover, setHover] = React.useState(false);
-
-  const borderColor = disabled
-    ? "rgba(255,255,255,0.22)"
-    : isCurrent || hover
-      ? "#4cf35b"
-      : "rgba(255,255,255,0.7)";
-  const textColor = disabled
-    ? "rgba(255,255,255,0.35)"
-    : isCurrent || hover
-      ? "#4cf35b"
-      : "#ffffff";
-
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{
-        minWidth: 56,
-        padding: "8px 12px",
-        border: `1px solid ${borderColor}`,
-        borderRadius: 5,
-        background: disabled
-          ? "rgba(255,255,255,0.04)"
-          : isCurrent || hover
-            ? "rgba(76,243,91,0.12)"
-            : "rgba(255,255,255,0.02)",
-        color: textColor,
-        fontSize: 14,
-        fontWeight: 500,
-        cursor: disabled ? "not-allowed" : "pointer",
-        transition: "all 0.15s ease",
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
-function ResultStatRow({
+function ResultStatCard({
   labelCn,
   labelEn,
   value,
-  iconSrc,
-  accent,
+  maskIconUrl,
+  customIcon,
+  isTextValue = false,
+  danger = false,
 }: {
   labelCn: string;
   labelEn: string;
-  value: string;
-  iconSrc: string;
-  accent: string;
+  value: React.ReactNode;
+  maskIconUrl?: string;
+  customIcon?: React.ReactNode;
+  isTextValue?: boolean;
+  danger?: boolean;
 }) {
   return (
     <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 12,
-        marginBottom: 12,
-        background: "rgba(0,0,0,0.35)",
-        borderLeft: `3px solid ${accent}`,
-        borderRadius: 0,
-        padding: "12px 24px",
-      }}
+      className={`game-result-card ${
+        danger ? "game-result-card--danger" : ""
+      }`}
     >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 12, color: "#aaaaaa", marginBottom: 4 }}>
+      <div className="game-result-card-info">
+        <div className="game-result-card-label">
           {labelCn} / {labelEn}
         </div>
         <div
-          style={{
-            fontSize: 22,
-            fontWeight: 800,
-            color: accent,
-            fontVariantNumeric: "tabular-nums",
-            letterSpacing: 1,
-          }}
+          className={`game-result-card-value ${
+            isTextValue ? "game-result-card-value--text" : ""
+          }`}
         >
           {value}
         </div>
       </div>
-      <img
-        src={iconSrc}
-        alt=""
-        style={{ width: 30, height: 30, objectFit: "contain", flexShrink: 0 }}
-      />
+
+      {maskIconUrl ? (
+        <span
+          className="game-result-mask-icon"
+          style={{
+            WebkitMaskImage: `url("${maskIconUrl}")`,
+            maskImage: `url("${maskIconUrl}")`,
+          }}
+          aria-hidden="true"
+        />
+      ) : (
+        customIcon
+      )}
     </div>
   );
 }
