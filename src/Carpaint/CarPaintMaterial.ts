@@ -70,9 +70,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 cp_flakeTint = mix(uColorFlakesPrev, uColorFlakes, uColorTransitionProgress);
 
     // 柔和双层菲涅尔：正面保留饱满主色，中角度微带金属高光倾向，掠射角过渡到珠光色
-    float cp_rim = 1.0 - cp_ndotv;
+    float cp_rim = clamp(1.0 - cp_ndotv, 0.0, 1.0);
     float cp_midFlop = smoothstep(0.15, 0.65, cp_rim) * 0.14;
-    float cp_perlFactor = smoothstep(0.28, 0.88, pow(cp_rim, 1.6)) * 0.38;
+    float cp_rimCurve = cp_rim * sqrt(max(cp_rim, 0.000001));
+    float cp_perlFactor = smoothstep(0.28, 0.88, cp_rimCurve) * 0.38;
 
     vec3 cp_paintColor = mix(cp_baseColor, cp_flakeTint, cp_midFlop);
     cp_paintColor = mix(cp_paintColor, cp_perlTint, cp_perlFactor);

@@ -8,11 +8,12 @@ import { CameraControls, type CameraControlsImpl } from "@react-three/drei";
 import { Physics, type RapierRigidBody } from "@react-three/rapier";
 import GameCar from "../src/components/GameCar";
 import ParkingLevel from "../src/components/ParkingLevel";
+import ParkingStreetlamp from "../src/components/parking/ParkingStreetlamp";
 import { Lights } from "../src/components/Lights";
 import { GAME_LEVELS, type GameLevel } from "../src/config/gameLevels";
 
 type Position = [number, number, number];
-type View = "all" | "fence" | "entrance" | "carport";
+type View = "all" | "fence" | "entrance" | "carport" | "materials" | "parkedCars" | "streetlamp";
 type Drive = "idle" | "fence" | "entrance";
 
 const VIEWPOINTS: Record<View, { label: string; eye: Position; target: Position }> = {
@@ -20,6 +21,9 @@ const VIEWPOINTS: Record<View, { label: string; eye: Position; target: Position 
   fence: { label: "围栏近景", eye: [14.3, 3, 7.5], target: [20.06, 0.9, 0] },
   entrance: { label: "入口近景", eye: [4.2, 3.7, 5.7], target: [-0.55, 0.95, 10.9] },
   carport: { label: "车棚近景", eye: [8.2, 4.4, 3.6], target: [0, 1.0, -3.7] },
+  materials: { label: "沥青与路障", eye: [2.7, 1.9, 12.8], target: [-1.6, 0.15, 14.8] },
+  parkedCars: { label: "停放车辆", eye: [5, 4, -1], target: [0, 0.4, 3] },
+  streetlamp: { label: "路灯近景", eye: [6.7, 3.5, 21.5], target: [3.3, 1.6, 15.2] },
 };
 
 const STOPPED_KEYS = { w: false, a: false, s: false, d: false, space: false };
@@ -32,10 +36,13 @@ function ViewControls({ view }: { view: View }) {
     if (!(camera instanceof PerspectiveCamera) || !controls.current) return;
     const { eye, target } = VIEWPOINTS[view];
     const bounds: Record<View, [Position, Position]> = {
-      all: [[-21, 0, -21], [21, 3, 22]],
+      all: [[-21, 0, -21], [21, 3.5, 22]],
       fence: [[19.9, 0, -4], [20.2, 1.75, 4]],
       entrance: [[-2.5, 0, 10.2], [1.3, 2.6, 13.2]],
       carport: [[-4.2, 0, -5.9], [4.2, 2.7, -1.5]],
+      materials: [[-3.3, 0, 13.5], [-0.15, 0.55, 16.1]],
+      parkedCars: [[-3.5, 0, -0.6], [3.5, 1.1, 5.2]],
+      streetlamp: [[2.05, 0, 14.55], [4.55, 3.45, 15.85]],
     };
     const box = new Box3(new Vector3(...bounds[view][0]), new Vector3(...bounds[view][1]));
     // 入口近景同时框住停在闸杆前的真实车型，用车身直接核对设施比例。
@@ -107,6 +114,13 @@ export function ParkingEnvironmentPreview() {
     facilities: [
       { kind: "entrance", position: [0, 0, 12], width: 1.8, flipZ },
       { kind: "fence", position: [19, 0, 0], rotationY: Math.PI / 2, width: 6 },
+      { kind: "barrier", position: [-2, 0, 15.2], rotationY: -0.25, width: 1.5 },
+    ],
+    propObstacles: [
+      ...(GAME_LEVELS[0].propObstacles ?? []),
+      { kind: "xuegaotong", position: [-2.8, 0, 14.6] },
+      { kind: "xuegaotong", position: [-1.05, 0, 15.5], rotation: [0, 0.5, 0] },
+      { kind: "lixiangbaimo", position: [0, 0, 0], rotation: [0, Math.PI / 8, 0] },
     ],
   }), [flipZ]);
 
@@ -181,7 +195,7 @@ export function ParkingEnvironmentPreview() {
       </header>
       <section className="preview-stage" aria-label="实际停车场三维场景">
         <Canvas shadows dpr={[1, 1.5]} camera={{ position: [30, 25, 34], fov: 45, near: 0.1, far: 400 }} gl={{ antialias: true }}>
-          <color attach="background" args={["#1d1919"]} />
+          <color attach="background" args={[view === "streetlamp" ? "#151b23" : "#1d1919"]} />
           <Suspense fallback={null}>
             <Physics>
               <GameCar key={`preview-car-${trial.key}`} currentModel="xiaomi su7-action3"
@@ -191,9 +205,11 @@ export function ParkingEnvironmentPreview() {
               <ParkingLevel currentModel="xiaomi su7-action3" carRigidBodyRef={carRef}
                 wheelSpeedRef={speedRef} levelIndex={0} levelConfigOverride={level}
                 onExitGame={ignore} onObstacleCollision={ignore} onParked={ignore} onInitTarget={ignore} />
+              {/* 独立验收样品：底座贴 Y=0，双灯沿 X 展开；远离入口通行路径和路障样品。 */}
+              <ParkingStreetlamp position={[3.3, 0, 15.2]} lit={view === "streetlamp"} />
               <Telemetry bodyRef={carRef} speedRef={speedRef} onSample={handleSample} onReady={markReady} />
             </Physics>
-            <Lights />
+            <Lights isGameMode={view === "streetlamp"} />
           </Suspense>
           <ViewControls view={view} />
         </Canvas>

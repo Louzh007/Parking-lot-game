@@ -42,6 +42,7 @@ import {
   type ParkingSpotState,
 } from "../config/customLevels";
 import type { ParkingFacilityKind, PropObstacleKind } from "../config/gameLevels";
+import { CONCRETE_BARRIER_DIMENSIONS, getConcreteBarrierDimensions } from "../config/gameLevels";
 import { getParkingEntrancePlan } from "../config/parkingEntrance";
 import {
   DEFAULT_ROAD_WIDTH,
@@ -107,13 +108,14 @@ const GRID_SIZE = 0.5;
 const SMART_SNAP_THRESHOLD = 0.42;
 const EDITOR_CAR_ASSET = "./image/editor/car-top.png";
 const EDITOR_WHITE_CAR_ASSET = "./image/editor/white-car-top.png";
+const EDITOR_PARKED_CAR_WIDTH = 1.09;
+const EDITOR_PARKED_CAR_LENGTH = 2.45;
 const OBSTACLE_EDITOR_ASSETS: Record<
   PropObstacleKind,
-  { src: string; width: number; depth: number }
+  { src?: string; width: number; depth: number }
 > = {
   xuegaotong: {
-    src: "./image/editor/cone-top.png",
-    // 实际模型底座约 0.25，略留边缘；图例不再与汽车一样宽。
+    // 程序化路锥底座约 0.25，略留边缘；命中范围另外保留足够空间。
     width: 0.3,
     depth: 0.3,
   },
@@ -123,9 +125,9 @@ const OBSTACLE_EDITOR_ASSETS: Record<
     depth: 1.2,
   },
   lixiangbaimo: {
-    src: EDITOR_WHITE_CAR_ASSET,
-    width: 1.2,
-    depth: 2.4,
+    src: "./image/editor/parked-sedan-top.png",
+    width: EDITOR_PARKED_CAR_LENGTH,
+    depth: EDITOR_PARKED_CAR_WIDTH,
   },
 };
 
@@ -146,10 +148,11 @@ const PALETTE: Array<{
   { kind: "entrance", label: "岗亭道闸", icon: <FacilityPaletteIcon kind="entrance" /> },
   { kind: "fence", label: "栅栏", icon: <FacilityPaletteIcon kind="fence" /> },
   { kind: "carport", label: "钢结构车棚", icon: <FacilityPaletteIcon kind="carport" /> },
+  { kind: "barrier", label: "水泥墩", icon: <FacilityPaletteIcon kind="barrier" /> },
   {
     kind: "xuegaotong",
     label: "雪糕筒",
-    icon: <img className="level-editor-cone-icon" src={OBSTACLE_EDITOR_ASSETS.xuegaotong.src} alt="" />,
+    icon: <TrafficConePaletteIcon />,
   },
   {
     kind: "dianpingche",
@@ -158,7 +161,7 @@ const PALETTE: Array<{
   },
   {
     kind: "lixiangbaimo",
-    label: "汽车白膜",
+    label: "停放车辆",
     icon: <img src={OBSTACLE_EDITOR_ASSETS.lixiangbaimo.src} alt="" />,
   },
 ];
@@ -167,7 +170,36 @@ const FACILITY_LABELS: Record<ParkingFacilityKind, string> = {
   entrance: "岗亭道闸",
   fence: "栅栏",
   carport: "钢结构车棚",
+  barrier: "水泥墩",
 };
+
+function TrafficConePaletteIcon() {
+  return (
+    <svg width="22" height="26" viewBox="0 0 22 26" fill="none" aria-hidden="true">
+      <path d="m2 20 2-2h14l2 2v4H2z" fill="#282e30" stroke="#667076" strokeWidth=".7" />
+      <path d="M9.5 2h3L17 20c-3.8 1.2-8.2 1.2-12 0z" fill="#e87530" stroke="#b25229" strokeWidth=".6" />
+      <path d="m8 8 6-.1 1 3.5-8 .1zm-1.7 6.2 9.4-.1 1 3.5-11.3.1z" fill="#e3ddc2" />
+      <path d="m10.1 3-3 16m2.6-9 .2 1.2m4 3.4.3 1.2" stroke="#f6ab6a" strokeWidth=".5" opacity=".65" />
+      <path d="m5.5 20 2-1m6 .5 2 .4" stroke="#9e592f" strokeWidth=".7" />
+      <ellipse cx="11" cy="2.2" rx="1.4" ry=".6" fill="#7f482e" />
+    </svg>
+  );
+}
+
+function TrafficConeTopSprite({ width, depth }: { width: number; depth: number }) {
+  return (
+    <svg x={-width / 2} y={-depth / 2} width={width} height={depth}
+      viewBox="-50 -50 100 100" filter="url(#editor-shadow)" pointerEvents="none" aria-hidden="true">
+      <path d="M-36-46H36L46-36V36L36 46H-36L-46 36V-36Z" fill="#2b3030" stroke="#69716f" strokeWidth="2" />
+      <circle r="36" fill="#e47b36" stroke="#b75f32" strokeWidth="2" />
+      <circle r="26" fill="none" stroke="#ddd6bb" strokeWidth="7" />
+      <circle r="14" fill="none" stroke="#e7dfc6" strokeWidth="6" />
+      <path d="m-27 3 4 1m11-19 2 2m28 3 3 1" stroke="#c8874d" strokeWidth="2" />
+      <circle r="6" fill="#f0944b" />
+      <circle r="3.5" fill="#594634" />
+    </svg>
+  );
+}
 
 function FacilityPaletteIcon({ kind }: { kind: ParkingFacilityKind }) {
   return (
@@ -187,6 +219,13 @@ function FacilityPaletteIcon({ kind }: { kind: ParkingFacilityKind }) {
           <path d="m4 9 13 12M11 8l14 13M18 8l10 10M4 17l9-9m-3 13L23 8m-6 13 11-10" stroke="currentColor" strokeOpacity=".65" />
           <path d="M4 5v20M28 5v20" stroke="currentColor" strokeWidth="2.2" />
         </>
+      ) : kind === "barrier" ? (
+        <>
+          <path d="m3 21 3-6 2-7h16l2 7 3 6v3H3z" fill="#b7b7ac" stroke="currentColor" strokeWidth="1.1" />
+          <path d="M6 15h20M8 8h16M4 21h24" stroke="#e8e5d9" strokeWidth="1.2" />
+          <path d="M10 8V6m12 2V6" stroke="#81877f" strokeWidth="1.3" />
+          <path d="M8 18h3m7 1h4M12 12h2" stroke="#93978d" strokeWidth="1" />
+        </>
       ) : (
         <>
           <path d="M5 14v11m22-11v11M10 14v8m12-8v8" stroke="currentColor" strokeWidth="2" />
@@ -200,6 +239,27 @@ function FacilityPaletteIcon({ kind }: { kind: ParkingFacilityKind }) {
 
 function FacilitySprite({ facility }: { facility: CustomFacility }) {
   const { width } = facility;
+  if (facility.kind === "barrier") {
+    const dimensions = getConcreteBarrierDimensions(facility);
+    const length = dimensions.width;
+    const depth = dimensions.depth;
+    const topDepth = depth * 0.29;
+    return (
+      <g pointerEvents="none">
+        <rect x={-length / 2} y={-depth / 2} width={length} height={depth} rx=".015"
+          fill="#b3b4aa" stroke="#777e76" strokeWidth=".022" />
+        <rect x={-length / 2 + 0.015} y={-depth * 0.225} width={length - 0.03} height={depth * 0.45}
+          fill="#cfcec3" stroke="#989c92" strokeWidth=".012" />
+        <rect x={-length / 2 + 0.015} y={-topDepth / 2} width={length - 0.03} height={topDepth}
+          fill="#e2e0d6" stroke="#faf8eb" strokeWidth=".012" />
+        {[-1, 1].map((side) => <path key={side}
+          d={`M ${side * length * 0.29} ${-topDepth * 0.3} v ${topDepth * 0.6}`}
+          stroke="#747970" strokeWidth=".018" />)}
+        <path d={`M ${-length * 0.34} ${depth * 0.34} h ${length * 0.11} M ${length * 0.13} ${-depth * 0.35} h ${length * 0.17}`}
+          stroke="#92968a" strokeWidth=".018" strokeOpacity=".7" />
+      </g>
+    );
+  }
   if (facility.kind === "fence") {
     const count = Math.max(1, Math.ceil(width / 2));
     return (
@@ -710,7 +770,7 @@ function selectionBounds(
     obstacle.z,
     dimensions.width,
     dimensions.depth,
-    obstacle.rotationY,
+    obstacle.kind === "lixiangbaimo" ? -obstacle.rotationY : obstacle.rotationY,
   );
 }
 
@@ -839,7 +899,7 @@ function rotateSelectionGroup(
         const point = rotatePointAround(original.x, original.z, pivot, angle);
         obstacle.x = tidy(point.x);
         obstacle.z = tidy(point.z);
-        obstacle.rotationY += angle;
+        obstacle.rotationY += obstacle.kind === "lixiangbaimo" ? -angle : angle;
       }
     }
   }
@@ -1249,7 +1309,8 @@ export default function LevelEditor({
         event.preventDefault();
         const current = selectionPosition(activeMap, selection);
         if (current && selection.kind !== "rowSpot") {
-          updateSelection({ rotationY: current.rotationY + Math.PI / 2 });
+          const direction = "kind" in current && current.kind === "lixiangbaimo" ? -1 : 1;
+          updateSelection({ rotationY: current.rotationY + direction * Math.PI / 2 });
         }
       }
     };
@@ -1384,7 +1445,7 @@ export default function LevelEditor({
           const road = createRoad(px, pz);
           map.roads.push(road);
           setSelection({ kind: "road", id: road.id });
-        } else if (kind === "entrance" || kind === "fence" || kind === "carport") {
+        } else if (kind === "entrance" || kind === "fence" || kind === "carport" || kind === "barrier") {
           const facility = createFacility(kind, px, pz);
           map.facilities.push(facility);
           setSelection({ kind: "facility", id: facility.id });
@@ -1476,6 +1537,7 @@ export default function LevelEditor({
   };
 
   const selectedEntity = selection ? selectionPosition(activeMap, selection) : null;
+  const selectedRotationSign = selectedEntity && "kind" in selectedEntity && selectedEntity.kind === "lixiangbaimo" ? -1 : 1;
   const spotSelection =
     selection?.kind === "spot"
       ? activeMap.parkingSpots.find((spot) => spot.id === selection.id)
@@ -2030,6 +2092,8 @@ export default function LevelEditor({
                 const asset = OBSTACLE_EDITOR_ASSETS[obstacle.kind];
                 const hitWidth = Math.max(0.7, asset.width);
                 const hitDepth = Math.max(0.7, asset.depth);
+                const isParkedCar = obstacle.kind === "lixiangbaimo";
+                const angle = degrees(isParkedCar ? -obstacle.rotationY : obstacle.rotationY);
                 return (
                   <g
                     key={obstacle.id}
@@ -2037,7 +2101,7 @@ export default function LevelEditor({
                     role="button"
                     aria-label={`${PALETTE.find((item) => item.kind === obstacle.kind)?.label ?? "障碍物"}（地图组件）`}
                     tabIndex={0}
-                    transform={`translate(${obstacle.x} ${obstacle.z}) rotate(${degrees(obstacle.rotationY)})`}
+                    transform={`translate(${obstacle.x} ${obstacle.z}) rotate(${angle})`}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
@@ -2064,16 +2128,24 @@ export default function LevelEditor({
                         strokeWidth=".1"
                       />
                     )}
-                    <image
-                      href={asset.src}
-                      x={-asset.width / 2}
-                      y={-asset.depth / 2}
-                      width={asset.width}
-                      height={asset.depth}
-                      preserveAspectRatio="xMidYMid meet"
-                      filter="url(#editor-shadow)"
-                      pointerEvents="none"
-                    />
+                    {obstacle.kind === "xuegaotong" ? (
+                      <TrafficConeTopSprite width={asset.width} depth={asset.depth} />
+                    ) : isParkedCar ? (
+                      <image href={asset.src} x={-asset.depth / 2} y={-asset.width / 2}
+                        width={asset.depth} height={asset.width} transform="rotate(90)"
+                        filter="url(#editor-shadow)" pointerEvents="none" />
+                    ) : (
+                      <image
+                        href={asset.src}
+                        x={-asset.width / 2}
+                        y={-asset.depth / 2}
+                        width={asset.width}
+                        height={asset.depth}
+                        preserveAspectRatio="xMidYMid meet"
+                        filter="url(#editor-shadow)"
+                        pointerEvents="none"
+                      />
+                    )}
                   </g>
                 );
               })}
@@ -2249,7 +2321,7 @@ export default function LevelEditor({
                   <NumberField label="Z" value={selectedEntity.z} min={-8} max={8} step={0.5} onChange={(value) => updateSelection({ z: value })} />
                 </div>
                 {selection.kind !== "rowSpot" && (
-                  <NumberField label="旋转" value={degrees(selectedEntity.rotationY)} min={-180} max={180} step={15} suffix="°" onChange={(value) => updateSelection({ rotationY: radians(value) })} />
+                  <NumberField label="旋转" value={degrees(selectedEntity.rotationY * selectedRotationSign)} min={-180} max={180} step={15} suffix="°" onChange={(value) => updateSelection({ rotationY: radians(value) * selectedRotationSign })} />
                 )}
 
                 {spotSelection && (
@@ -2388,32 +2460,32 @@ export default function LevelEditor({
                 {facilitySelection && (
                   <>
                     <NumberField
-                      label={facilitySelection.kind === "entrance" ? "通道净宽" : facilitySelection.kind === "fence" ? "栅栏长度" : "车棚宽度"}
+                      label={facilitySelection.kind === "entrance" ? "通道净宽" : facilitySelection.kind === "fence" ? "栅栏长度" : facilitySelection.kind === "barrier" ? "水泥墩长度" : "车棚宽度"}
                       value={facilitySelection.width * 2}
-                      min={facilitySelection.kind === "entrance" ? 3.2 : facilitySelection.kind === "fence" ? 1 : 1.6}
-                      max={facilitySelection.kind === "entrance" ? 8 : 40}
-                      step={0.2}
+                      min={facilitySelection.kind === "entrance" ? 3.2 : facilitySelection.kind === "fence" ? 1 : facilitySelection.kind === "barrier" ? CONCRETE_BARRIER_DIMENSIONS.minWidth * 2 : 1.6}
+                      max={facilitySelection.kind === "entrance" ? 8 : facilitySelection.kind === "barrier" ? 12 : 40}
+                      step={facilitySelection.kind === "barrier" ? 0.1 : 0.2}
                       suffix="m"
                       onChange={(value) => updateSelection({ width: value / 2 })}
                     />
-                    {facilitySelection.kind === "carport" && (
+                    {(facilitySelection.kind === "carport" || facilitySelection.kind === "barrier") && (
                       <NumberField
-                        label="车棚进深"
-                        value={(facilitySelection.depth ?? 3.4) * 2}
-                        min={2}
-                        max={24}
-                        step={0.2}
+                        label={facilitySelection.kind === "barrier" ? "水泥墩底宽" : "车棚进深"}
+                        value={(facilitySelection.depth ?? (facilitySelection.kind === "barrier" ? CONCRETE_BARRIER_DIMENSIONS.depth : 3.4)) * 2}
+                        min={facilitySelection.kind === "barrier" ? CONCRETE_BARRIER_DIMENSIONS.minDepth * 2 : 2}
+                        max={facilitySelection.kind === "barrier" ? 3 : 24}
+                        step={facilitySelection.kind === "barrier" ? 0.05 : 0.2}
                         suffix="m"
                         onChange={(value) => updateSelection({ depth: value / 2 })}
                       />
                     )}
                     {facilitySelection.kind !== "entrance" && (
                       <NumberField
-                        label={facilitySelection.kind === "fence" ? "栅栏高度" : "车棚檐高"}
-                        value={(facilitySelection.height ?? (facilitySelection.kind === "fence" ? 1.65 : 1.5)) * 2}
-                        min={facilitySelection.kind === "fence" ? 1 : 2.5}
-                        max={facilitySelection.kind === "fence" ? 6 : 8}
-                        step={0.1}
+                        label={facilitySelection.kind === "fence" ? "栅栏高度" : facilitySelection.kind === "barrier" ? "水泥墩高度" : "车棚檐高"}
+                        value={(facilitySelection.height ?? (facilitySelection.kind === "fence" ? 1.65 : facilitySelection.kind === "barrier" ? CONCRETE_BARRIER_DIMENSIONS.height : 1.5)) * 2}
+                        min={facilitySelection.kind === "fence" ? 1 : facilitySelection.kind === "barrier" ? CONCRETE_BARRIER_DIMENSIONS.minHeight * 2 : 2.5}
+                        max={facilitySelection.kind === "fence" ? 6 : facilitySelection.kind === "barrier" ? 2.4 : 8}
+                        step={facilitySelection.kind === "barrier" ? 0.05 : 0.1}
                         suffix="m"
                         onChange={(value) => updateSelection({ height: value / 2 })}
                       />
@@ -2424,10 +2496,10 @@ export default function LevelEditor({
                 <div className="level-editor-selection-actions">
                   {selection.kind !== "rowSpot" && (
                     <>
-                      <button onClick={() => updateSelection({ rotationY: selectedEntity.rotationY - Math.PI / 2 })} title="向左旋转">
+                      <button onClick={() => updateSelection({ rotationY: selectedEntity.rotationY - selectedRotationSign * Math.PI / 2 })} title="向左旋转">
                         <FaRotateLeft />
                       </button>
-                      <button onClick={() => updateSelection({ rotationY: selectedEntity.rotationY + Math.PI / 2 })} title="向右旋转">
+                      <button onClick={() => updateSelection({ rotationY: selectedEntity.rotationY + selectedRotationSign * Math.PI / 2 })} title="向右旋转">
                         <FaRotateRight />
                       </button>
                     </>

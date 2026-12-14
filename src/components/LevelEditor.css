@@ -442,11 +442,6 @@
   object-fit: contain;
 }
 
-.level-editor-palette-item > span img.level-editor-cone-icon {
-  width: 20px;
-  height: 20px;
-}
-
 .level-editor-map-heading {
   margin-top: 22px;
   padding: 16px 2px 10px;

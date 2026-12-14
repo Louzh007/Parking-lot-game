@@ -101,7 +101,7 @@ const showroomFragmentShader = /* glsl */ `
     vec2 pFlake = vec2(p.x, p.y / flip);
 
     // 不规则多边形薄片轮廓
-    float angle = atan(pFlake.y, pFlake.x);
+    float angle = dot(pFlake, pFlake) > 0.000001 ? atan(pFlake.y, pFlake.x) : 0.0;
     float edgeRadius = 0.26
       + 0.06 * cos(angle * 3.0 + vShapeSeed)
       + 0.042 * sin(angle * 5.0 - vShapeSeed * 1.6)
@@ -217,7 +217,7 @@ const ashFragmentShader = /* glsl */ `
     p.y /= flip;
 
     // 程序化生成不规则焦炭薄片多边形轮廓（每颗形状各不相同）
-    float angle = atan(p.y, p.x);
+    float angle = dot(p, p) > 0.000001 ? atan(p.y, p.x) : 0.0;
     float edgeRadius = 0.34
       + 0.08 * cos(angle * 3.0 + vShapeSeed)
       + 0.055 * sin(angle * 5.0 - vShapeSeed * 1.7)

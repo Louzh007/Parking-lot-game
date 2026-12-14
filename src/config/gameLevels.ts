@@ -38,7 +38,25 @@ export interface LevelBoundaryConfig {
 }
 
 /** 可重复摆放的停车场设施；外围边界围栏始终闭合，入口作为独立设施放置。 */
-export type ParkingFacilityKind = "entrance" | "fence" | "carport";
+export type ParkingFacilityKind = "entrance" | "fence" | "carport" | "barrier";
+
+/** 水泥墩按约 0.5 游戏单位 / 米摆放；长度沿局部 X，底宽沿局部 Z。 */
+export const CONCRETE_BARRIER_DIMENSIONS = {
+  width: 1.5, depth: 0.4, height: 0.45,
+  minWidth: 0.35, minDepth: 0.15, minHeight: 0.15,
+} as const;
+
+/** 模型、俯视图与地图校验统一使用同一组尺寸下限。 */
+export function getConcreteBarrierDimensions({ width, depth, height }: {
+  width?: number; depth?: number; height?: number;
+} = {}) {
+  const defaults = CONCRETE_BARRIER_DIMENSIONS;
+  return {
+    width: Math.max(defaults.minWidth, width ?? defaults.width),
+    depth: Math.max(defaults.minDepth, depth ?? defaults.depth),
+    height: Math.max(defaults.minHeight, height ?? defaults.height),
+  };
+}
 
 export interface ParkingFacilityConfig {
   kind: ParkingFacilityKind;
@@ -47,7 +65,7 @@ export interface ParkingFacilityConfig {
   rotationY?: number;
   /** 入口沿自身 Z 轴镜像；岗亭保留在局部左侧，进出方向上下互换。 */
   flipZ?: boolean;
-  /** 入口为净通行宽度，围栏为长度，车棚为覆盖宽度。 */
+  /** 入口为净通行宽度，围栏/水泥墩为长度，车棚为覆盖宽度。 */
   width: number;
   depth?: number;
   height?: number;
@@ -62,7 +80,7 @@ export interface ParkingCarportConfig {
   height?: number;
 }
 
-/** 游戏模式额外道具障碍：对应 public/models 下 glb 文件名（不含路径） */
+/** 游戏模式额外道具障碍。lixiangbaimo 保留旧存档标识，现使用乘用车素材包。 */
 export type PropObstacleKind = "xuegaotong" | "dianpingche" | "lixiangbaimo";
 
 export interface PropObstacleConfig {
@@ -299,7 +317,7 @@ export const GAME_LEVELS: GameLevel[] = [
         rotationY: Math.PI,
       },
     ],
-    // 示例：xuegaotong / dianpingche / lixiangbaimo 对应 public/models 同名 .glb
+    // 示例：xuegaotong（程序化）、dianpingche、lixiangbaimo
     propObstacles: [
       // { kind: "xuegaotong", position: [2.2, 0, 0] },
       { kind: "dianpingche", position: [-2.2, 0, 0], rotation: [0, 0.4, 0] },

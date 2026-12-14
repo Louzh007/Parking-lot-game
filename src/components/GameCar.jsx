@@ -15,6 +15,30 @@ const DEBUG_CAR_HULL = false;
 /** 凸包缩放：可直接调这里（同时影响碰撞与可视化） */
 const HULL_SCALE = [1, 1, 1];
 
+function guardVehicleMaterial(shader) {
+  // 无效的轮胎像素会在玻璃折射和泛光中扩散。保留有效像素的完整光照。
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      "#include <normal_fragment_maps>",
+      `#include <normal_fragment_maps>
+      if (any(isnan(normal)) || any(isinf(normal))) {
+        normal = nonPerturbedNormal;
+      }`,
+    )
+    .replace(
+      "#include <opaque_fragment>",
+      `#ifdef USE_TRANSMISSION
+        vec4 glassColor = vec4(outgoingLight, material.transmissionAlpha);
+        if (any(isnan(glassColor)) || any(isinf(glassColor))) discard;
+      #else
+        if (any(isnan(outgoingLight)) || any(isinf(outgoingLight))) {
+          outgoingLight = diffuseColor.rgb;
+        }
+      #endif
+      #include <opaque_fragment>`,
+    );
+}
+
 const GameCar = ({
   currentModel = "xiaomi su7-action3",
   cameraMode = "orbit",
@@ -233,6 +257,12 @@ const GameCar = ({
 
       const visitMaterial = (material, slotIndex) => {
         if (!material) return;
+        const hasTireNormalMap = material.name === "tire" && material.normalMap;
+        if ((hasTireNormalMap || material.transmission > 0) &&
+            material.onBeforeCompile !== guardVehicleMaterial) {
+          material.onBeforeCompile = guardVehicleMaterial;
+          material.needsUpdate = true;
+        }
         if (material.name === "Car_body") {
           if (!node.userData.yuanshiMaterial) {
             node.userData.yuanshiMaterial = Array.isArray(node.material)

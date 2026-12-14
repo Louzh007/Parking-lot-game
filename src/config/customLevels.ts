@@ -3,6 +3,7 @@ import type {
   ParkingFacilityKind,
   PropObstacleKind,
 } from "./gameLevels";
+import { CONCRETE_BARRIER_DIMENSIONS, getConcreteBarrierDimensions } from "./gameLevels";
 import { getParkingEntrancePlan } from "./parkingEntrance";
 import {
   DEFAULT_ROAD_WIDTH,
@@ -162,6 +163,11 @@ export function createFacility(
     entrance: { width: 1.8 },
     fence: { width: 4, height: 1.65 },
     carport: { width: 5.4, depth: 3.4, height: 1.5 },
+    barrier: {
+      width: CONCRETE_BARRIER_DIMENSIONS.width,
+      depth: CONCRETE_BARRIER_DIMENSIONS.depth,
+      height: CONCRETE_BARRIER_DIMENSIONS.height,
+    },
   }[kind];
   return { id: createId("facility"), kind, x, z, rotationY: 0, ...dimensions };
 }
@@ -351,7 +357,7 @@ function isValidFacility(value: unknown): value is CustomFacility {
   const facility = value as Partial<CustomFacility>;
   return (
     typeof facility.id === "string" &&
-    ["entrance", "fence", "carport"].includes(facility.kind ?? "") &&
+    ["entrance", "fence", "carport", "barrier"].includes(facility.kind ?? "") &&
     isFiniteNumber(facility.x) &&
     isFiniteNumber(facility.z) &&
     isFiniteNumber(facility.rotationY) &&
@@ -529,6 +535,10 @@ function facilityLocalBounds(facility: CustomFacility): PlanarBounds {
     const halfLength = Math.max(0.5, facility.width) / 2;
     return { minX: -halfLength - 0.11, maxX: halfLength + 0.11, minZ: -0.11, maxZ: 0.11 };
   }
+  if (facility.kind === "barrier") {
+    const { width, depth } = getConcreteBarrierDimensions(facility);
+    return { minX: -width / 2, maxX: width / 2, minZ: -depth / 2, maxZ: depth / 2 };
+  }
   const halfWidth = Math.max(0.8, facility.width) / 2;
   const halfDepth = Math.max(1, facility.depth ?? 3.4) / 2;
   return {
@@ -590,6 +600,9 @@ function facilitySolidRectangles(facility: CustomFacility): PlanarRectangle[] {
   const solids: { x: number; z: number; halfX: number; halfZ: number }[] = [];
   if (facility.kind === "fence") {
     solids.push({ x: 0, z: 0, halfX: Math.max(0.5, facility.width) / 2 + 0.11, halfZ: 0.11 });
+  } else if (facility.kind === "barrier") {
+    const { width, depth } = getConcreteBarrierDimensions(facility);
+    solids.push({ x: 0, z: 0, halfX: width / 2, halfZ: depth / 2 });
   } else if (facility.kind === "entrance") {
     const { booth, hinge, bollards } = getParkingEntrancePlan(facility.width, facility.flipZ);
     solids.push(
@@ -699,7 +712,7 @@ export function validateCustomMap(map: CustomMap): string[] {
   if (validFacilities.some((facility) =>
     facilitySolidRectangles(facility).some((solid) => rectanglesIntersect(spawnRectangle, solid)),
   )) {
-    errors.push("起始车与停车场设施重叠，请避开岗亭、围栏和立柱");
+    errors.push("起始车与停车场设施重叠，请避开岗亭、围栏、立柱和水泥墩");
   }
   if (validRoads.some((road) => {
     if (validateRoadShape(road).length > 0) return false;

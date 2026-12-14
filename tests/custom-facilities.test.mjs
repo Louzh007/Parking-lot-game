@@ -52,6 +52,7 @@ function configuredMap() {
     { ...createFacility("entrance", -3, -4), rotationY: Math.PI / 2, width: 2.1, flipZ: true },
     { ...createFacility("fence", 0, 2), rotationY: Math.PI / 4, width: 6.5, height: 1.4 },
     { ...createFacility("carport", 4, 0), rotationY: -Math.PI / 6, width: 4, depth: 3, height: 1.6 },
+    { ...createFacility("barrier", -4, 3), rotationY: Math.PI / 3, width: 1.8, depth: 0.42, height: 0.5 },
   ];
   return map;
 }
@@ -73,7 +74,7 @@ test("all facility types survive persistence and become playable level configura
   const [loaded] = loadCustomMaps();
   assert.deepEqual(loaded, map);
   const game = customMapToGameLevel(loaded);
-  assert.equal(game.facilities.length, 3);
+  assert.equal(game.facilities.length, map.facilities.length);
   for (let index = 0; index < map.facilities.length; index++) {
     const editor = map.facilities[index];
     const runtime = game.facilities[index];
@@ -261,7 +262,7 @@ test("spawn validation keeps open lanes and roof space usable while blocking sol
 test("validation catches complete rotated facility footprints crossing the editable edge", () => {
   const base = createCustomMap();
   assert.deepEqual(validateCustomMap(base), []);
-  for (const kind of ["entrance", "fence", "carport"]) {
+  for (const kind of ["entrance", "fence", "carport", "barrier"]) {
     const inside = structuredClone(base);
     const facility = createFacility(kind, 0, 0);
     inside.facilities = [facility];

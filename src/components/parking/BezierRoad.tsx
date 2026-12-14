@@ -2,6 +2,11 @@ import { useEffect, useMemo } from "react";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
 import * as THREE from "three";
 import {
+  applyParkingAsphaltUVs,
+  getParkingAsphaltMaterial,
+  getParkingPaintMaterial,
+} from "./parkingAsphalt";
+import {
   ROAD_SURFACE_Y,
   ROAD_CENTERLINE_WIDTH,
   buildRoadCenterlineDashes,
@@ -14,7 +19,7 @@ import {
 type Vertex = [number, number, number];
 
 /** 路面和路沿直接共享采样截面，整条弯道只使用连续网格。 */
-function buildRoadMeshes(samples: RoadSample[], curbWidth: number, curbHeight: number, dashes: RoadSample[][]) {
+function buildRoadMeshes(samples: RoadSample[], curbWidth: number, curbHeight: number, dashes: RoadSample[][], road: BezierRoadConfig) {
   const asphalt: number[] = [];
   const concrete: number[] = [];
   const paint: number[] = [];
@@ -83,51 +88,31 @@ function buildRoadMeshes(samples: RoadSample[], curbWidth: number, curbHeight: n
     result.computeVertexNormals();
     return result;
   };
-  return { asphalt: geometry(asphalt), concrete: geometry(concrete), paint: geometry(paint), centerline: geometry(centerline) };
-}
-
-function createAsphaltTexture() {
-  const size = 128;
-  const data = new Uint8Array(size * size * 4);
-  for (let i = 0; i < size * size; i++) {
-    const grain = Math.sin(i * 127.1 + Math.floor(i / size) * 311.7) * 43758.5453;
-    const value = 170 + (grain - Math.floor(grain)) * 64;
-    data.set([value, value, value, 255], i * 4);
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
+  return {
+    asphalt: applyParkingAsphaltUVs(geometry(asphalt), road.position, road.rotationY),
+    concrete: geometry(concrete), paint: geometry(paint), centerline: geometry(centerline),
+  };
 }
 
 export default function BezierRoad({ road }: { road: BezierRoadConfig }) {
   const { rapier } = useRapier();
   const samples = useMemo(() => sampleRoad(road), [road]);
   const dashes = useMemo(() => buildRoadCenterlineDashes(road, samples), [road, samples]);
-  const meshes = useMemo(() => buildRoadMeshes(samples, road.curbWidth, road.curbHeight, dashes),
-    [samples, road.curbWidth, road.curbHeight, dashes]);
+  const meshes = useMemo(() => buildRoadMeshes(samples, road.curbWidth, road.curbHeight, dashes, road),
+    [samples, road, dashes]);
   const colliders = useMemo(() => buildRoadCurbColliders(road), [road]);
-  const texture = useMemo(createAsphaltTexture, []);
+  const asphaltMaterial = useMemo(getParkingAsphaltMaterial, []);
+  const edgePaintMaterial = useMemo(() => getParkingPaintMaterial("road-edge"), []);
+  const centerPaintMaterial = useMemo(() => getParkingPaintMaterial("road-center"), []);
   useEffect(() => () => Object.values(meshes).forEach((geometry) => geometry.dispose()), [meshes]);
-  useEffect(() => () => texture.dispose(), [texture]);
 
   return <group name="bezier-road" position={road.position} rotation={[0, road.rotationY ?? 0, 0]}>
-    <mesh name="road-surface" geometry={meshes.asphalt} receiveShadow>
-      <meshStandardMaterial color="#41464a" map={texture} roughness={0.97} side={THREE.DoubleSide} />
-    </mesh>
+    <mesh name="road-surface" geometry={meshes.asphalt} material={asphaltMaterial} receiveShadow dispose={null} />
     <mesh name="road-curbs" geometry={meshes.concrete} castShadow receiveShadow>
       <meshStandardMaterial color="#c5c2b7" roughness={0.93} side={THREE.DoubleSide} />
     </mesh>
-    <mesh name="road-edge-lines" geometry={meshes.paint} receiveShadow>
-      <meshStandardMaterial color="#ede9da" roughness={0.94} side={THREE.DoubleSide} />
-    </mesh>
-    {dashes.length > 0 && <mesh name="road-center-line" geometry={meshes.centerline} receiveShadow>
-      <meshStandardMaterial color="#ffffff" roughness={0.94} side={THREE.DoubleSide} />
-    </mesh>}
+    <mesh name="road-edge-lines" geometry={meshes.paint} material={edgePaintMaterial} receiveShadow dispose={null} />
+    {dashes.length > 0 && <mesh name="road-center-line" geometry={meshes.centerline} material={centerPaintMaterial} receiveShadow dispose={null} />}
     {/* 固定路沿需主动启用 kinematic/fixed 接触，车辆会沿用围栏的停车/回退逻辑。 */}
     <RigidBody type="fixed" colliders={false} userData={{ type: "parking-structure", part: "road-curb" }}
       activeCollisionTypes={rapier.ActiveCollisionTypes.ALL}>

@@ -407,8 +407,8 @@ function App() {
         )}
 
         <group ref={parentGroupRef} />
-        <Lights />
-        <BloomEffect />
+        <Lights isGameMode={isGameMode} />
+        <BloomEffect isGameMode={isGameMode} />
         <Huangjing isGameMode={isGameMode} />
       </Canvas>
       {showCockpitFeeds && <CockpitMirrorOverlay viewports={mirrorViewports} />}
