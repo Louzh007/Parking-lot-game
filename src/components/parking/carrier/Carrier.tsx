@@ -1,9 +1,9 @@
 import { useFrame } from "@react-three/fiber";
-import { flightEvent } from "../../../config/drivingChallenges";
+import type { DeckFlight } from "../../../config/drivingChallenges";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
-import { crossingLights, deckStops, towers, perimeter } from "../../../config/carrierLayout";
+import { railPath, railWidth, runwayHalfWidth, towers, perimeter } from "../../../config/carrierLayout";
 import Aircraft from "./Aircraft";
 import Deck from "./Deck";
 import Ocean from "./Ocean";
@@ -12,6 +12,8 @@ import Service from "./Service";
 
 const steel=0x666c73, rail=0x96999d, shadow=0x353b43, gold=0xe8ac39;
 const height=5.05;
+const lampPositions = [-1,1].flatMap(side => Array.from({length:31}, (_,i) =>
+  [side*(runwayHalfWidth-.14), -40 + 2*i] as const));
 function fittings(){
   const cube=new THREE.BoxGeometry(), p=new THREE.Vector3(), n=new THREE.Vector3();
   const tint=new THREE.Color(), q=new THREE.Quaternion();
@@ -53,31 +55,50 @@ function fittings(){
       box(u+.42*b,-.65,v-.42*a,1.11,.13,.07,steel,yaw);
     }
   }
-  // Exposed outboard grate along the outer edge.
-  for(let i=0;i<11;i++) box(6.86+i*.078,-.145,8.5,.014,.016,26.95,steel);
-  for(let z=-4.9;z<22;z+=.13) box(7.28,-.147,z,.91,.018,.012,steel);
-  for(const [x1,x2,z1,z2] of deckStops){
-    const vertical=z2-z1>x2-x1, count=Math.ceil(Math.max(z2-z1,x2-x1)/1.8);
-    for(let i=0;i<count;i++){
-      const dx=(x2-x1)/(vertical?1:count),dz=(z2-z1)/(vertical?count:1);
-      const x=x1+dx*(vertical?.5:i+.5),z=z1+dz*(vertical?i+.5:.5);
-      box(x,.043,z,dx,.086,dz,i%2?steel:shadow);
-      box(x,.093,z,.079,.024,.079,i%5===0?0xff5727:0x75b8d2,0,0,true);
+  // One shared post at each bend, with the rails meeting inside it.
+  // Cap height including the marker is .35 scene units (70 cm).
+  railPath.forEach(([x,z],index) => {
+    const [X,Z]=railPath[(index+1)%railPath.length];
+    const vertical=x===X;
+    const length=Math.hypot(X-x,Z-z);
+    const dx=(X-x)/length,dz=(Z-z)/length;
+    function beam(at:number,y:number,len:number,h:number,w:number,color:number,lit=false) {
+      box(x+dx*at,y,z+dz*at,vertical?w:len,h,vertical?len:w,color,0,0,lit);
     }
-  }
-  // Broken turn guide leads from the side apron into the narrow port aisle.
+    beam(length/2,.036,length-railWidth,.072,railWidth,shadow);
+    beam(0,.036,railWidth,.072,railWidth,shadow);
+    if (!vertical && Math.abs(z)>48) return;
+    const count=Math.ceil(length/1.5), span=length/count;
+    for(let i=0;i<count;i++) {
+      const at=i*span, u=at+span/2;
+      const far=z+dz*u < -42 || z+dz*u > 26;
+      beam(u,.132,span,.048,.078,steel);
+      beam(u,.244,span,.112,.115,0x222935);
+      beam(u,.31,span,.022,.133,0xffbd38);
+      if (!far) {
+        const strips=Math.max(1,Math.round(span/.34));
+        for (let j=0;j<strips;j++) {
+          const start=points.length;
+          beam(at+span*(j+.5)/strips,.244,span/strips*.5,.116,.121,0xffb31c);
+          for (let k=start;k<points.length;k+=3) points[k+(vertical?2:0)]+=(points[k+1]-.244)*.85;
+        }
+      }
+      beam(at,.18,.116,.28,.144,steel);
+      beam(at,.087,.164,.062,.186,shadow);
+      beam(at,.319,.15,.036,.164,shadow);
+      beam(at,.343,.095,.014,.108,0xff6b19,true);
+    }
+  });
+  // A single painted turn onto the shared runway. Keep its centreline clear.
   for(let i=0;i<7;i++) {
     const a=(i+.5)*Math.PI/14;
-    box(-.53-2.62*Math.sin(a),.005,-13.07+2.62*Math.cos(a),.33,.008,.085,gold,-a);
+    box(2.62-2.62*Math.sin(a),.005,15.38+2.62*Math.cos(a),.33,.008,.085,gold,-a);
   }
-  for(const x of [-3.15,3.15]) {
-    const z=x<0?-13.85:-16.4;
-    for(const sign of [-1,1]) box(x+sign*.22,.006,z,.115,.01,.72,gold,sign*.73);
+  for(const z of [14,4,-6,-16,-26,-36]){
+    for(const sign of [-1,1]) box(sign*.285,.006,z,.124,.01,.82,gold,sign*.73);
   }
-  for(const z of crossingLights){
-    box(6.61,.41,z,.145,.82,.145,shadow);
-    box(6.61,.89,z,.28,.32,.28,steel);
-  }
+  // Flush deck lamps are safe to drive over.
+  for(const [x,z] of lampPositions) box(x,.009,z,.23,.018,.35,shadow);
   for(const [x,z] of towers){
     box(x,.077,z,.62,.154,.62,shadow);
     const yaw=x>0?-.67:.72;
@@ -116,14 +137,31 @@ function fittings(){
   return {metal,glass,halo};
 }
 
-export default function Carrier({clock}: {clock: React.RefObject<number>}){
-  const lamp = useMemo(()=>new THREE.MeshBasicMaterial({toneMapped:false}),[]);
-  useEffect(()=>()=>lamp.dispose(),[lamp]);
+function RunwayLights({clock,flight}: {
+  clock:React.RefObject<number>; flight:React.RefObject<DeckFlight>;
+}) {
+  const lamps = useMemo(()=>{
+    const geometry=new THREE.BoxGeometry(.139,.035,.248);
+    const material=new THREE.MeshBasicMaterial({toneMapped:false});
+    const batch=new THREE.InstancedMesh(geometry, material, lampPositions.length);
+    const transform=new THREE.Matrix4();
+    lampPositions.forEach(([x,z],i)=>batch.setMatrixAt(i,transform.makeTranslation(x,.031,z)));
+    return batch;
+  },[]);
+  useEffect(()=>()=>{lamps.dispose(); lamps.geometry.dispose(); lamps.material.dispose();},[lamps]);
   useFrame(()=>{
-    const {closed}=flightEvent(clock.current);
-    if (closed) lamp.color.setRGB(5,.045,.014);
-    else lamp.color.setRGB(.025,3.5,.64);
+    const {closed} = flight.current;
+    if(closed) {
+      const flash = .18+.82*Math.pow(.5+.5*Math.cos(clock.current*12),2);
+      lamps.material.color.setRGB(4.8*flash,.04*flash,.012*flash);
+    } else lamps.material.color.setRGB(.018,2.55,.39);
   });
+  return <primitive object={lamps} />;
+}
+
+export default function Carrier({clock,flight}: {
+  clock:React.RefObject<number>; flight:React.RefObject<DeckFlight>;
+}){
   const period=useDrivingEnvironment(s=>s.period);
   const gain={dusk:1,day:.04,night:1.12,dawn:.5}[period];
   const {metal,glass,halo}=useMemo(fittings,[]);
@@ -131,19 +169,18 @@ export default function Carrier({clock}: {clock: React.RefObject<number>}){
   return <group name="open-sea">
     <Ocean timer={clock} />
     <Deck />
-    <group position={[6.61,1.07,0]}>
-      {crossingLights.map(z=><mesh key={z} position-z={z} material={lamp}><sphereGeometry args={[.13,10,7]} /></mesh>)}
-    </group>
-    <group scale={1.52}><Island /><Aircraft clock={clock} /></group>
+    <RunwayLights clock={clock} flight={flight} />
+    <group position={[-15,0,-10]} scale={1.52}><Island /></group>
+    <Aircraft flight={flight} />
     <Service />
     <mesh geometry={metal} receiveShadow castShadow><meshLambertMaterial vertexColors /></mesh>
     <mesh geometry={glass}><meshBasicMaterial vertexColors toneMapped={false} color={[gain*4.5,gain*4.5,gain*4.5]} /></mesh>
     {towers.map(([x,z])=><sprite key={z} position={[x,height,z]} scale={[3.2,3.2,1]}>
       <spriteMaterial map={halo} opacity={gain*.63} color="#ffdcad" blending={THREE.AdditiveBlending} transparent depthWrite={false} />
     </sprite>)}
-    <pointLight position={[5.5,4.55,5.9]} distance={13} color="#ffdaa2" intensity={gain*142} />
-    <pointLight position={[-7.65,4.25,.58]} distance={14} color="#ffda9a" intensity={gain*143} />
-    <pointLight position={[-6,4,-11]} distance={15} color="#ffd69b" intensity={gain*106} />
-    <pointLight position={[10.2,3.85,-9.7]} distance={8.6} color="#ffe1af" intensity={gain*59} />
+    <pointLight position={[6.4,4.55,6.1]} distance={13} color="#ffdaa2" intensity={gain*142} />
+    <pointLight position={[-6.3,4.25,-2.6]} distance={14} color="#ffda9a" intensity={gain*143} />
+    <pointLight position={[6.4,4,-14]} distance={15} color="#ffd69b" intensity={gain*106} />
+    <pointLight position={[-6.3,4.1,-30]} distance={14} color="#ffe1af" intensity={gain*133} />
   </group>;
 }

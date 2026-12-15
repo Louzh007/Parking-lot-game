@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { craneEvent, hoistX, loadHalfDepth, loadHalfWidth } from "../../../config/roofLayout";
+import { hoistLanes, type Hoists, loadHalfDepth, loadHalfWidth } from "../../../config/roofLayout";
 import { SCENERY_LAYER } from "../sceneLayers";
 import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
 
@@ -217,10 +217,25 @@ function beacons() {
   return geo;
 }
 
-export default function TowerCrane({ clock }: { clock: { current: number } }) {
-  const geometry = useMemo(()=>({
-    gantry:structure(), load:pendant(), lights:beacons(), wagon:trolley(), rope:cables()
-  }),[]);
+function craneGeometry() {
+  return {gantry:structure(), load:pendant(), lights:beacons(), wagon:trolley(), rope:cables()};
+}
+
+export default function TowerCrane({ hoists }: { hoists: React.RefObject<Hoists> }) {
+  const geometry = useMemo(craneGeometry, []);
+  useEffect(()=>()=>{Object.values(geometry).forEach(g=>g.dispose());},[geometry]);
+  return <>
+    <Hoist hoists={hoists} geometry={geometry} index={0} />
+    <Hoist hoists={hoists} geometry={geometry} index={1} />
+  </>;
+}
+
+function Hoist({ hoists, geometry, index }: {
+  hoists: React.RefObject<Hoists>;
+  geometry: ReturnType<typeof craneGeometry>;
+  index: 0 | 1;
+}) {
+  const gantry = useRef<THREE.Mesh>(null);
   const moving = useRef<THREE.Group>(null);
   const rope = useRef<THREE.Mesh>(null);
   const load = useRef<THREE.Mesh>(null);
@@ -228,10 +243,10 @@ export default function TowerCrane({ clock }: { clock: { current: number } }) {
   const pulse = useMemo(()=>new THREE.Uniform(0),[]);
   const period = useDrivingEnvironment(s=>s.period);
   const tint = {day:"#fff5dd",dawn:"#d9ced5",dusk:"#d5bba2",night:"#92877f"}[period];
-  useEffect(()=>()=>{Object.values(geometry).forEach(g=>g.dispose());},[geometry]);
-  useFrame(()=>{
-    const t=clock.current;
-    const { z, bottom, warning, zone }=craneEvent(t);
+  useFrame(({camera})=>{
+    const { elapsed: t, pose: { z, bottom, warning, zone } } = hoists.current[index];
+    // Cut away the long beam when viewed from above so neither parking aisle is hidden.
+    if (gantry.current) gantry.current.visible = camera.position.y < deck;
     pulse.value=(period === "day" ? .32 : 1)*(.38+.62*Math.pow(Math.max(0,Math.cos(t*2.6)),6));
     if (moving.current) moving.current.position.x=z-mastZ;
     if (load.current) load.current.position.y=bottom;
@@ -241,8 +256,8 @@ export default function TowerCrane({ clock }: { clock: { current: number } }) {
       marker.current.opacity=warning ? .52+.26*Math.cos(t*10) : 0;
     }
   });
-  return <group name="tower-crane" position={[hoistX,0,mastZ]} rotation-y={-Math.PI/2}>
-    <mesh geometry={geometry.gantry} layers={1<<SCENERY_LAYER}><meshBasicMaterial vertexColors color={tint} /></mesh>
+  return <group name={index ? "aisle-crane" : "tower-crane"} position={[hoistLanes[index],0,mastZ]} rotation-y={-Math.PI/2}>
+    <mesh ref={gantry} geometry={geometry.gantry} layers={1<<SCENERY_LAYER}><meshBasicMaterial vertexColors color={tint} /></mesh>
     <group ref={moving}>
       <mesh geometry={geometry.wagon} position-y={deck} layers={1<<SCENERY_LAYER}><meshBasicMaterial vertexColors color={tint} /></mesh>
       <mesh geometry={geometry.rope} position-y={deck-.2} ref={rope} layers={1<<SCENERY_LAYER}><meshBasicMaterial vertexColors /></mesh>

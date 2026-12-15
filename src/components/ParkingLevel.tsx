@@ -14,7 +14,7 @@ import React, {
   useRef,
 } from "react";
 import { useFrame } from "@react-three/fiber";
-import { headingMatches } from "../config/drivingChallenges";
+import { headingMatches, reverseInBay } from "../config/drivingChallenges";
 import { RigidBody, CuboidCollider, type RapierRigidBody, type CollisionEnterPayload } from "@react-three/rapier";
 import { Text, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
@@ -819,13 +819,26 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
     onObstacleCollision();
   }, [onObstacleCollision, wheelSpeedRef]);
 
+  const reversedIntoBay = useRef(false);
+  const reverseTarget = levelConfig.reverseEntry ? parkingSpots.find(s => s.id === levelConfig.targetSpots[0]) : undefined;
+
   // 停车判定：车身碰撞盒底面四角全部落在任意车位矩形内即可
   // 该车位的局部 XZ 矩形内（宽=spotWidth，深=spotDepth，与上面 ParkingSpotLines 一致）。
   // 旧逻辑「离车位中心距离 < 0.8」已废弃。
   useFrame((state) => {
     if (!carRigidBodyRef.current) return;
 
-    const speed = Math.abs(wheelSpeedRef?.current ?? 0);
+    const signedSpeed = wheelSpeedRef?.current ?? 0;
+    if (reverseTarget && levelConfig.goalHeading !== undefined) {
+      const body = carRigidBodyRef.current;
+      const { x, z } = body.translation();
+      const q = body.rotation();
+      reversedIntoBay.current = reverseInBay(reversedIntoBay.current, x, z, 2*Math.atan2(q.y,q.w),
+        signedSpeed, levelConfig.goalHeading, reverseTarget, reverseTarget.spotWidth ?? levelConfig.spotWidth,
+        reverseTarget.spotDepth ?? levelConfig.spotDepth ?? PARKING_SPOT_DEPTH);
+      if (!reversedIntoBay.current) return;
+    }
+    const speed = Math.abs(signedSpeed);
     // 车还在动：不算停稳，不触发成功
     if (speed >= 0.001) return;
 
@@ -917,8 +930,10 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
             {paintColor && (
               <PassengerCarObstacle
                 config={{ kind: "lixiangbaimo", position: spot.position, rotation: spot.rotation, mass: 1200 }}
-                model={(levelConfig.theme === "iceland" && spot.id === "A-1") || (levelConfig.districtLot && spot.id === "C-4") ||
-                  (levelConfig.theme === "roof" && spot.id === "TL-1") ? "pickup"
+                model={(levelConfig.theme === "iceland" && (spot.id === "A-1" || spot.id === "A-6")) ||
+                  (levelConfig.districtLot && spot.id === "C-4") ||
+                  (levelConfig.theme === "roof" && spot.id === "TL-1") ||
+                  (levelConfig.theme === "garage" && spot.id === "A-5") ? "pickup"
                   : PASSENGER_CAR_MODELS[index % PASSENGER_CAR_MODELS.length]}
                 paintColor={levelConfig.districtLot && spot.id === "A-3" ? PARKED_CAR_DARK_RED_PAINT : paintColor}
                 spotSize={{ width, depth }}

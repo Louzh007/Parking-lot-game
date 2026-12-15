@@ -226,6 +226,6 @@ export default function Island() {
   },[]);
   useLayoutEffect(()=>{ power.value={dawn:.64,day:.13,dusk:1,night:1.06}[period]; },[period,power]);
   useEffect(()=>()=>{ geometry.dispose(); mat.dispose(); },[geometry,mat]);
-  return <mesh name="island" position={[-7.175,0,-9.1]} geometry={geometry}
+  return <mesh name="island" geometry={geometry}
     material={mat} castShadow receiveShadow />;
 }

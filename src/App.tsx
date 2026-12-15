@@ -1,4 +1,6 @@
-import { enterSceneWeather } from "./config/drivingEnvironment";
+import DeckNotice from "./components/ui/DeckNotice";
+import { BREACH_SECONDS } from "./config/coastBreach";
+import { enterSceneWeather, useDrivingEnvironment } from "./config/drivingEnvironment";
 import { Group } from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { Suspense, lazy, useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
@@ -28,7 +30,7 @@ import {
 } from "./components/state";
 import Huangjing from "./components/huangjing";
 import { GameStartIntro } from "./components/ui/GameStartIntro";
-import { GAME_LEVELS, isScenicLot } from "./config/gameLevels";
+import { GAME_LEVELS } from "./config/gameLevels";
 import { useMusicController } from "./audio/useMusicController";
 import {
   customMapToGameLevel,
@@ -68,7 +70,6 @@ function App() {
   const [isGameMode, setIsGameMode] = useState(false); // 是否游戏模式（控制 Car 组件 vs GameCar 组件）
   const [drivingCameraMode, setDrivingCameraMode] = useState<DrivingCameraMode>("orbit");
   const [sceneReady, setSceneReady] = useState(false);
-  const [minimalHud, setMinimalHud] = useState(true);
   const [gameIntroActive, setGameIntroActive] = useState(false);
   const [isLevelEditorOpen, setIsLevelEditorOpen] = useState(false);
   const [editorBackDestination, setEditorBackDestination] = useState<
@@ -104,13 +105,14 @@ function App() {
   const [wallet, setWallet] = useState(GAME_LEVELS[0].wallet);
   const [collisionCount, setCollisionCount] = useState(0);
   const [gameResult, setGameResult] = useState<"win" | "lose" | null>(null);
+  const [flightHit, setFlightHit] = useState(false);
   const [notice, setNotice] = useState("");
   const [celebrating, setCelebrating] = useState(false);
   useEffect(() => {
     if (!celebrating) return;
     const finish = () => setCelebrating(false);
     const skip = (e: KeyboardEvent) => { if (e.key === "Escape" || e.key === "Enter") finish(); };
-    const timer = window.setTimeout(finish, 4500);
+    const timer = window.setTimeout(finish, BREACH_SECONDS * 1000);
     window.addEventListener("keydown", skip);
     return () => {
       window.clearTimeout(timer);
@@ -124,11 +126,15 @@ function App() {
   const currentLevelConfig = customLevelConfig ?? GAME_LEVELS[levelIndex];
   const theme = isGameMode ? currentLevelConfig.theme : undefined;
   useLayoutEffect(() => {
+    if (theme === "coast") return enterSceneWeather("day");
+    if (theme === "desert") {
+      // 荒漠没有降雨选项：暂存原天气并强制无雨，离开时恢复。
+      return enterSceneWeather(useDrivingEnvironment.getState().period);
+    }
     if (theme === "roof" || theme === "carrier" || theme === "iceland" || theme === "garage") {
       return enterSceneWeather(theme === "carrier" ? "dusk" : "night");
     }
   }, [theme]);
-  const scenicLot = isScenicLot(currentLevelConfig);
   const isCustomGame = customLevelConfig !== null;
   const showCockpitFeeds = isGameMode && drivingCameraMode === "cockpit" && !gameIntroActive && !isLoading && !gameResult;
   const currentVehicle = getVehicleConfig(currentModel);
@@ -141,6 +147,7 @@ function App() {
       setCollisionCount(0);
       setGameResult(null);
       setNotice("");
+      setFlightHit(false);
       setCelebrating(false);
       useGameTimerStore.getState().setRemainingTime(config.timeLimitSec);
       useInputStore.getState().resetKeys();
@@ -229,13 +236,19 @@ function App() {
   // 创建父级 Group 的 Ref（用于后续手动控制父级位置）
   const parentGroupRef = useRef<Group>(null);
 
-  const handleCollision = (damage: number) => {
+  const handleCollision = (damage: number, fatal = false) => {
     if (gameEndedRef.current || gameResult) return;
 
     setHealth((prev) => Math.max(0, prev - damage));
 
     if (isGameMode) {
       setCollisionCount((c) => c + 1);
+      if (fatal) {
+        setFlightHit(true);
+        gameEndedRef.current = true;
+        setGameResult("lose");
+        return;
+      }
       const penalty = currentLevelConfig.penaltyPerHit;
       setWallet((w) => {
         const next = Math.max(0, w - penalty);
@@ -320,9 +333,6 @@ function App() {
       const target = event.target;
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         (target instanceof HTMLElement && (target.isContentEditable || target.closest("input:not([type=radio]), textarea, select")))) return;
-      if (event.code === "KeyH" && scenicLot && drivingCameraMode === "orbit") {
-        setMinimalHud(minimal => !minimal);
-      }
       if (event.code === "KeyV") {
         event.preventDefault();
         toggleDrivingCamera();
@@ -330,12 +340,12 @@ function App() {
     };
     window.addEventListener("keydown", switchView);
     return () => window.removeEventListener("keydown", switchView);
-  }, [isGameMode, isLevelEditorOpen, gameResult, gameIntroActive, isLoading, toggleDrivingCamera, scenicLot, drivingCameraMode]);
+  }, [isGameMode, isLevelEditorOpen, gameResult, gameIntroActive, isLoading, toggleDrivingCamera, drivingCameraMode]);
 
   useMusicController({
     isGameMode,
     wheelSpeedRef,
-    gameResult,
+    gameResult: celebrating ? null : gameResult,
     isLoading,
     gameSessionKey: resetKey,
     model: currentModel,
@@ -378,11 +388,10 @@ function App() {
     );
   }
 
-  const districtView = isGameMode && scenicLot && drivingCameraMode === "orbit" && !gameResult;
   return (
     <div
       data-cockpit={showCockpitFeeds || undefined}
-      className={isGameMode ? (districtView && minimalHud ? "game-mode minimal-hud" : "game-mode") : "showroom-mode"}
+      className={isGameMode ? "game-mode" : "showroom-mode"}
       style={{
         width: "100vw",
         height: "100vh",
@@ -456,21 +465,19 @@ function App() {
 
       {/* 游戏 UI - 移到 Canvas 外部，不受相机影响 */}
       {isGameMode && !gameResult && notice && (
-        <div role="status" className="challenge-notice">{notice}</div>
+        theme === "carrier" ? <DeckNotice notice={notice} />
+          : <div role="status" className="challenge-notice">{notice}</div>
       )}
       {celebrating && <button className="coast-skip" onClick={() => setCelebrating(false)}>跳过演出 · Esc</button>}
       {isGameMode && !celebrating && (
         <Suspense fallback={null}>
           <GameHUD
-            districtView={districtView}
-            toggleHud={() => setMinimalHud(minimal => !minimal)}
-            penalty={currentLevelConfig.penaltyPerHit}
             wallet={wallet}
-            maxWallet={currentLevelConfig.wallet}
             collisionCount={collisionCount}
             difficultyStars={currentLevelConfig.difficultyStars}
             winText={currentLevelConfig.winText}
             loseText={currentLevelConfig.loseText}
+            loseCause={flightHit ? "未避开战机" : undefined}
             winSubText={currentLevelConfig.winSubText}
             loseSubText={currentLevelConfig.loseSubText}
             timeLimitSec={currentLevelConfig.timeLimitSec}

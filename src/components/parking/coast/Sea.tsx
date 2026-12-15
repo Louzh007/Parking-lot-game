@@ -3,6 +3,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { getLighting, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 import Whale from "./Whale";
+import {
+  LANDING, NOSE_ENTRY, NOSE_X, SEA_HEIGHT, SPLASH_X, TAIL_ENTRY, TAIL_X,
+  TAKEOFF, WAKE_X, WHALE_X, WHALE_Z,
+} from "../../../config/coastBreach";
 
 // A periodic slope field, shared by three differently scaled moving wave bands.
 // The mip chain filters distant ripples instead of letting them sparkle on every frame.
@@ -49,6 +53,17 @@ const fragment = /* glsl */ `
   uniform float t, sunPower, reach, brightness, breach;
   uniform vec3 haze, sky, horizon, sun, key;
   uniform sampler2D ripples;
+  uniform vec2 origin;
+  uniform vec4 events, centres;
+  uniform float whaleX;
+
+  float wake(vec2 d, float age, float intensity, float chop) {
+    float radius = length(d*vec2(.74,1.)) + chop;
+    float wash = 1.-smoothstep(.04,.9,abs(radius-age*2.75));
+    float churn = 1.-smoothstep(.15,1.65,radius-1.25*age);
+    float fade = smoothstep(.0,.18,age)*(1.-smoothstep(.8,2.6,age));
+    return clamp((wash*.8+churn*.76)*(1.+chop),0.,1.)*fade*intensity;
+  }
   void main(){
     vec3 V=normalize(cameraPosition-point);
     vec2 p=point.xz;
@@ -65,18 +80,24 @@ const fragment = /* glsl */ `
     vec3 reflection=mix(horizon, sky, smoothstep(.0,.7,abs(R.y)));
     vec3 sea=mix(vec3(.047,.33,.32),vec3(.026,.125,.212),smoothstep(1.,14.,coast));
     vec3 color=mix(sea*brightness*(.96+a.z*.55), reflection,fresnel);
+    // Gentle sun glints along the offshore crests, without another reflection pass.
+    float sparkle=smoothstep(.53,.78,a.z*.52+b.z*.95+c.z*.8+abs(n.x));
+    color+=key*sunPower*.42*sparkle*smoothstep(3.,12.,coast);
     float shine=max(0.,dot(R,sun));
     color+=key*sunPower*(pow(shine,35.)*.31+pow(shine,360.)*3.4);
     float edge=1.-smoothstep(.1,1.0,coast+.63*a.z+.35*b.z);
     float breaker=smoothstep(.82,1.19,sin(crest)+.6*a.z+.49*b.z+.36*c.z);
     float foam=max(edge,breaker*(1.-smoothstep(1.,8.,coast)));
-    if(breach>0. && breach<4.5 && abs(p.y+24.)<7.) {
-      float age=breach<2.4 ? breach-.96 : breach-2.4;
-      float radius=length(p-vec2(breach<2.4 ? -2.42 : 2.36,-24.))+.6*b.z+.34*c.y;
-      float wash=1.-smoothstep(.04,.85,abs(radius-age*2.4));
-      float churn=1.-smoothstep(.1,1.3,radius-age);
-      float fade=smoothstep(.0,.15,age)*(1.-smoothstep(.73,2.1,age));
-      foam=max(foam,clamp((wash*.82+churn*.63)*(1.+c.z),0.,1.)*fade);
+    vec2 local=p-origin;
+    if(breach>events.x && breach<events.y+2.6 && abs(local.y)<9.) {
+      float chop = .78*b.z+.51*c.y;
+      vec2 shadow=local-vec2(whaleX,0.);
+      float shade=1.-smoothstep(.0,1.,length(shadow*vec2(.22,.48))+.5*chop);
+      color*=1.-.38*shade*(1.-smoothstep(events.y,events.y+.9,breach));
+      foam=max(foam,wake(local-vec2(centres.x,0.),breach-events.x,.84,chop));
+      foam=max(foam,wake(local-vec2(centres.y,0.),breach-events.y,1.,chop));
+      foam=max(foam,wake(local-vec2(centres.z,0.),breach-events.z,.48,chop));
+      foam=max(foam,wake(local-vec2(centres.w,0.),breach-events.w,.55,chop));
     }
     color=mix(color,vec3(.9,.98,1.)*brightness,foam*.85);
     float mist=smoothstep(10.,reach*1.55,distance(cameraPosition,point));
@@ -115,6 +136,9 @@ function Sailboat() {
 export default function Sea({ celebrating }: { celebrating: boolean }) {
   const weather=useDrivingEnvironment();
   const uniforms=useMemo(()=>({
+    origin:{value:new THREE.Vector2(WHALE_X,WHALE_Z)},whaleX:{value:0},
+    events:{value:new THREE.Vector4(TAKEOFF,LANDING,NOSE_ENTRY,TAIL_ENTRY)},
+    centres:{value:new THREE.Vector4(WAKE_X,SPLASH_X,NOSE_X,TAIL_X)},
     t:{value:0},breach:{value:0},ripples:{value:waveField()},sunPower:{value:1},brightness:{value:1},reach:{value:96},
     sky:{value:new THREE.Color()},horizon:{value:new THREE.Color()},haze:{value:new THREE.Color()},
     sun:{value:new THREE.Vector3()},key:{value:new THREE.Color()},
@@ -130,11 +154,11 @@ export default function Sea({ celebrating }: { celebrating: boolean }) {
   },[uniforms,weather]);
   useFrame(({clock})=>{uniforms.t.value=clock.elapsedTime;});
   return <>
-    <mesh position={[0,-.82,-164.55]} rotation-x={-Math.PI/2}>
+    <mesh position={[0,SEA_HEIGHT,-164.55]} rotation-x={-Math.PI/2}>
       <planeGeometry args={[600,300,96,180]} />
       <shaderMaterial uniforms={uniforms} vertexShader={vertex} fragmentShader={fragment} />
     </mesh>
     <Sailboat />
-    <Whale celebrating={celebrating} elapsed={uniforms.breach} />
+    <Whale celebrating={celebrating} elapsed={uniforms.breach} whaleX={uniforms.whaleX} />
   </>;
 }

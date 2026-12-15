@@ -1,5 +1,5 @@
-import { deckDrift, iceSlip, lateralVelocity } from "../config/drivingChallenges";
-import { hitsBarrier } from "../config/parkingCollision";
+import { deckDrift, iceSlip, iceSteering, lateralVelocity, rollingSpeed } from "../config/drivingChallenges";
+import { barrierDepth, hitsBarrier } from "../config/parkingCollision";
 import { soundEvent } from "../audio/events";
 import { useCallback, useRef, useState, useEffect, useMemo } from "react";
 import { useGLTF, Html } from "@react-three/drei";
@@ -51,7 +51,7 @@ const GameCar = ({
   carVisualRef = /** @type {import("react").RefObject<THREE.Group | null> | null} */ (null),
   keyPressed = undefined,
   enableSpaceJump = false,
-  challenge = { theme: "", hazard: { current: /** @type {import("../config/drivingChallenges").Zone | null} */ (null) }, clock: { current: 0 } },
+  challenge = { theme: "", hazards: { current: /** @type {(import("../config/drivingChallenges").Zone | null)[]} */ ([]) }, clock: { current: 0 } },
   frozen = false,
   fixedEdge = 0,
   fixedZones = /** @type {readonly (readonly [number, number, number, number])[] | undefined} */ (undefined),
@@ -65,7 +65,8 @@ const GameCar = ({
 }) => {
   const wheelSpeedRef = useRef(0);
   const lateral = useRef(0);
-  const hitDuringPass = useRef(false);
+  const iceSteer = useRef(0);
+  const hitDuringPass = useRef(new Set());
   const tempVec3 = useRef(new THREE.Vector3()); // 预分配 Vector3 减少 GC
   const upAxisRef = useRef(new THREE.Vector3(0, 1, 0));
   const sideVecRef = useRef(new THREE.Vector3());
@@ -123,6 +124,7 @@ const GameCar = ({
 
       // 💥 碰撞瞬间停车：逻辑 1
       lateral.current = 0;
+      iceSteer.current = 0;
       syncSpeed(0);
 
       // 🛡️ 坐标回退：逻辑 2 (防止穿墙卡死)
@@ -205,7 +207,6 @@ const GameCar = ({
   // 车辆参数
   const jiasudu = 0.003;
   const MAX_WHEEL_SPEED = 0.3;
-  const friction = 0.95;
   const TURN_ANGLE = 0.01;
   const WHEEL_RADIUS = vehicle.wheelRadius;
   const zhouju = vehicle.wheelbase;
@@ -447,18 +448,24 @@ const GameCar = ({
 
     if (frozen) return;
     const activeKeys = getActiveKeys();
-    const { theme, clock, hazard } = challenge;
+    const { theme, clock, hazards } = challenge;
     const slip = theme === "iceland" ? iceSlip(worldPos.current.z, wheelSpeedRef.current) : 0;
     // A moving object can hit a stationary car. Charge once per crossing and
     // keep the controls available so the player can back away.
-    if (!hazard.current) hitDuringPass.current = false;
-    else if (!hitDuringPass.current && hitsBarrier(worldPos.current.x, worldPos.current.z,
-      worldRotY.current, vehicle.footprint, Infinity, [hazard.current])) {
-      hitDuringPass.current = true;
+    for (let i = 0; i < hazards.current.length; i++) {
+      const zone = hazards.current[i];
+      if (!zone) {
+        hitDuringPass.current.delete(i);
+        continue;
+      }
+      if (hitDuringPass.current.has(i) || !hitsBarrier(worldPos.current.x, worldPos.current.z,
+        worldRotY.current, vehicle.footprint, Infinity, [zone])) continue;
+      hitDuringPass.current.add(i);
       lateral.current = 0;
+      iceSteer.current = 0;
       syncSpeed(0);
       soundEvent({ type: "contact", speed: .24, surface: "fence" });
-      onCollision(10);
+      onCollision(10, theme === "carrier");
       return;
     }
 
@@ -505,20 +512,8 @@ const GameCar = ({
         -MAX_WHEEL_SPEED,
       );
       syncSpeed(newSpeed);
-    } else if (activeKeys.s && activeKeys.w) {
-      const brakeFactor = Math.pow(0.9 + .042 * slip, step);
-      const finalSpeed =
-        Math.abs(wheelSpeedRef.current * brakeFactor) < 0.01
-          ? 0
-          : wheelSpeedRef.current * brakeFactor;
-      syncSpeed(finalSpeed);
     } else if (wheelSpeedRef.current !== 0) {
-      const frictionFactor = Math.pow(friction + .031 * slip, step);
-      const finalSpeed =
-        Math.abs(wheelSpeedRef.current * frictionFactor) < 0.01
-          ? 0
-          : wheelSpeedRef.current * frictionFactor;
-      syncSpeed(finalSpeed);
+      syncSpeed(rollingSpeed(wheelSpeedRef.current, !!(activeKeys.s && activeKeys.w), slip, step));
     }
 
     lights.update(activeKeys, wheelSpeedRef.current, lowBeam, delta);
@@ -586,6 +581,7 @@ const GameCar = ({
     // ---- 停车时不计算移动，直接返回 ----
     if (!moving) {
       lateral.current = 0;
+      iceSteer.current = 0;
       lastValidPos.current.copy(worldPos.current); // 即使静止也更新有效位置
       lastValidRotY.current = worldRotY.current;
       carRBRef.current.setNextKinematicTranslation({
@@ -617,7 +613,18 @@ const GameCar = ({
 
     if (setChetoufangxiang) setChetoufangxiang(forwardDir.clone());
 
-    if (Math.abs(zhuanxiangjiao) < 0.01) {
+    if (theme === "iceland") {
+      // Rotate the travel direction away from the nose without adding speed.
+      const speed = wheelSpeedRef.current;
+      const distance = speed * WHEEL_RADIUS * step;
+      iceSteer.current = iceSteering(iceSteer.current, zhuanxiangjiao, slip, dt);
+      const yawDelta = distance * Math.tan(iceSteer.current) / zhouju;
+      lateral.current = lateralVelocity(lateral.current, speed, yawDelta, slip, dt);
+      const heading = worldRotY.current + yawDelta/2 - Math.asin(lateral.current / speed);
+      worldPos.current.x += distance * Math.cos(heading);
+      worldPos.current.z -= distance * Math.sin(heading);
+      worldRotY.current += yawDelta;
+    } else if (Math.abs(zhuanxiangjiao) < 0.01) {
       // 直行
       const moveDistance = wheelSpeedRef.current * WHEEL_RADIUS * step;
       worldPos.current.add(forwardDir.multiplyScalar(moveDistance));
@@ -644,14 +651,25 @@ const GameCar = ({
       worldRotY.current += turnAngle;
     }
 
-    if (theme === "iceland" && dt > 0) {
-      lateral.current = lateralVelocity(lateral.current, wheelSpeedRef.current,
-        worldRotY.current - lastValidRotY.current, slip, dt);
-      const slide = lateral.current * WHEEL_RADIUS * step;
-      worldPos.current.x += Math.sin(worldRotY.current) * slide;
-      worldPos.current.z += Math.cos(worldRotY.current) * slide;
-    } else if (theme === "carrier") {
+    if (theme === "carrier") {
       worldPos.current.x += deckDrift(clock.current, wheelSpeedRef.current) * step;
+    }
+
+    // Contact has already been charged. Keep the stopped load solid, but
+    // allow the car to pull away or slide out from under a side impact.
+    if (theme === "roof") {
+      for (const i of hitDuringPass.current) {
+        const zone = hazards.current[i];
+        if (!zone) continue;
+        const depth = (pos, yaw) => barrierDepth(pos.x, pos.z, yaw, vehicle.footprint, Infinity, [zone]);
+        const next = depth(worldPos.current, worldRotY.current);
+        if (next >= 0 && next > depth(lastValidPos.current, lastValidRotY.current) + 1e-8) {
+          worldPos.current.copy(lastValidPos.current);
+          worldRotY.current = lastValidRotY.current;
+          syncSpeed(0);
+          break;
+        }
+      }
     }
 
     if (fixedZones && hitsBarrier(worldPos.current.x, worldPos.current.z,

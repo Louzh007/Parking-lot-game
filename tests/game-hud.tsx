@@ -52,7 +52,7 @@ export function HUDPreview() {
         }}
       />
       <Logo isGameMode />
-      <GameHUD wallet={3000} maxWallet={3000} collisionCount={0} difficultyStars={2}
+      <GameHUD wallet={3000} collisionCount={0} difficultyStars={2}
         winText="就这样吧，算你过了" loseText="不是，这都倒不进去吗"
         winSubText="TM 第一次出险就给了个侧方停车" loseSubText="小胡，明年保费给他涨个5000"
         timeLimitSec={100} remainingTime={remainingTime} targetSpotId="B-3"

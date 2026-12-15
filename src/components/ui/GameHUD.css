@@ -845,46 +845,9 @@
   }
 }
 
-.district-title, .district-status, .district-hide { display: none; }
-@media (min-width: 960px) and (pointer: fine) {
-  .minimal-hud :is(.game-toolbar,.game-hud-stats,.game-hud-heading,.app-logo,.game-speed-meter,#Control_f_game) {
-    display: none;
-  }
-  .minimal-hud .district-title, .minimal-hud .district-status, .district-hide {
-    display: flex;
-    position: fixed;
-    z-index: 1601;
-    background: linear-gradient(145deg, rgba(25,24,22,.9), rgba(14,15,16,.75));
-    backdrop-filter: blur(8px);
-    border: 1px solid #fffae53b;
-    border-radius: 9px;
-    box-shadow: 0 3px 13px #0604004f;
-    color: #f8f6ef;
-    font: 600 clamp(14px,1.06vw,20px)/1.32 "PingFang SC", sans-serif;
-    font-variant-numeric: tabular-nums;
-    top: 18px;
-  }
-  .minimal-hud .district-title {
-    left: 20px;
-    padding: 10px 17px 11px;
-    flex-direction: column;
-    gap: 3px;
-    pointer-events: none;
-  }
-  .district-title strong { color: #ffa25b; font-size: 1.46em; letter-spacing: .035em; }
-  .district-title span { color: #dedbd5; font-size: .88em; }
-  .minimal-hud .district-status { right: 20px; align-items: center; }
-  .district-status span { padding: 0 15px; border-right: 1px solid #fff4; }
-  .district-status button { display: grid; place-items: center; height: 44px; width: 47px; }
-  .district-status .is-urgent { color: #ff9454; }
-  .district-hide { left: 50%; transform: translateX(-50%); top: calc(var(--game-hud-top) + 51px); padding: 6px 14px; font-size: 13px; }
-  .district-status button, .district-hide { color: #fff; cursor: pointer; }
-  .district-status button:hover, .district-hide:hover { color: #ffb770; }
-  .minimal-hud .district-hide { display: none; }
-}
-
 @media (min-width: 960px) {
-  .game-mode[data-cockpit] .game-hud-stats {
+  /* 车外与车内共用同一套底部信息栏样式。 */
+  .game-mode .game-hud-stats {
     bottom: 20px;
     background: rgba(9, 12, 16, .72);
     border: 1px solid #ffffff24;
@@ -896,7 +859,7 @@
 }
 
 @media (min-width: 1120px) {
-  .game-mode[data-cockpit] .game-hud-stats { bottom: var(--game-hud-bottom); }
+  .game-mode .game-hud-stats { bottom: var(--game-hud-bottom); }
   .game-mode[data-cockpit] .game-speed-meter {
     /* 补偿 SVG 外框底部留白，让可见边缘与操控键对齐。 */
     bottom: calc(var(--game-hud-bottom) - 5px);
@@ -926,4 +889,65 @@
 .coast-skip:hover { color: #ffae56; }
 @media (max-width: 800px) {
   .challenge-notice { bottom: 28%; }
+}
+
+.deck-notice {
+  --signal: #ffb653;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  bottom: max(13%, 104px);
+  padding: 8px 15px;
+  color: white;
+  background: rgb(12 16 22 / 91%);
+  border-left-color: var(--signal);
+  white-space: normal;
+  text-wrap: balance;
+}
+.deck-notice[data-phase="warning"], .deck-notice[data-phase="passing"] { --signal: #ff866b; }
+.deck-notice[data-phase="safe"] { --signal: #67ebbc; }
+.deck-notice[data-phase="clear"] { --signal: #7ddaff; }
+.deck-notice__light {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow: 0 0 8px var(--signal);
+}
+.deck-notice__time {
+  color: var(--signal);
+  white-space: nowrap;
+  padding-right: 10px;
+  border-right: 1px solid #fff4;
+}
+.deck-notice__time strong {
+  display: inline-block;
+  min-width: 1ch;
+  margin-left: 6px;
+  font-size: 1.35em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  vertical-align: -0.06em;
+}
+@media (max-width: 1119px) {
+  .deck-notice { bottom: max(13%, 76px); }
+}
+@media (max-width: 800px) {
+  .deck-notice { bottom: max(23%, 84px); gap: 7px; padding: 7px 10px; }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  .deck-notice { bottom: max(23%, 168px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .deck-notice[data-phase="warning"] .deck-notice__light,
+  .deck-notice[data-phase="passing"] .deck-notice__light {
+    animation: deckSignal 0.8s ease-in-out infinite alternate;
+  }
+}
+@keyframes deckSignal {
+  to { opacity: .35; }
 }

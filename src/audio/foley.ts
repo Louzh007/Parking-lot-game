@@ -108,12 +108,26 @@ export function createFoley(ctx: AudioContext, effects: AudioNode, vehicle: Audi
     if (e.type === "scene") {
       if (e.cue === "warning") {
         for (const delay of [0, .29]) tone(effects, 765, 660, .085, .36, delay);
+      } else if (e.cue === "spool") {
+        rustle(effects, 185, .66, .29, 3.85, 0, -.12, 2.8);
+        tone(effects, 154, 367, .046, 3.42, .08, 0, 2.78);
       } else if (e.cue === "horn") {
         for (const hz of [365, 452]) tone(effects, hz, hz*.986, .045, .49, 0, -.5, .034);
         rustle(effects, 955, 2, .08, .39, 0, -.5, .025);
+      } else if (e.cue === "breach") {
+        rustle(effects, 630, .55, .14, 1.65, 0, -.2, .38);
+        rustle(effects, 1880, .72, .06, 1.4, .2, -.12, .41);
+      } else if (e.cue === "splash") {
+        // Flank impact, then the wider wash and falling spray.
+        rustle(effects, 135, .55, .48, 1.45, 0, .18, .095);
+        rustle(effects, 470, .64, .32, 2.15, .05, .09, .29);
+        for (const side of [-1, 1]) rustle(effects, 1600, .69, .105, 1.88, .19, .38*side, .48);
       } else if (e.cue === "wind") {
-        rustle(effects, 425, .62, .25, 5.5, 0, -.42, 1.1);
-        rustle(effects, 1240, .93, .13, 3.4, .67, .47, .87);
+        // Gust front, sustained low roar, then a sweep of grit across the car.
+        rustle(effects, 425, .62, .29, 4.7, 0, -.55, 1.35);
+        rustle(effects, 215, .55, .45, 7.5, .6, -.15, 2.55);
+        rustle(effects, 1520, .84, .16, 4.6, 1.24, .41, 1.1);
+        rustle(effects, 660, .91, .22, 3.9, 3.1, .58, .86);
       } else {
         rustle(effects, 285, .65, .74, 3.6, 0, -.53, 1.05);
         rustle(effects, 1140, .8, .32, 2.6, .6, .55, .64);

@@ -13,15 +13,12 @@ function formatMmSs(totalSec: number) {
 }
 
 interface GameHUDProps {
-  districtView?: boolean;
-  toggleHud?: () => void;
-  penalty?: number;
   wallet: number;
-  maxWallet: number;
   collisionCount: number;
   difficultyStars: 1 | 2 | 3 | 4;
   winText: string;
   loseText: string;
+  loseCause?: string;
   winSubText: string;
   loseSubText: string;
   /** 本关倒计时上限（秒），用于胜利结算「消耗时间」 */
@@ -415,6 +412,7 @@ const GameResultUI = ({
   wallet,
   winText,
   loseText,
+  loseCause,
   winSubText,
   loseSubText,
   timeLimitSec,
@@ -434,6 +432,7 @@ const GameResultUI = ({
   wallet: number;
   winText: string;
   loseText: string;
+  loseCause?: string;
   winSubText: string;
   loseSubText: string;
   timeLimitSec: number;
@@ -457,13 +456,13 @@ const GameResultUI = ({
 
   const isTimeoutLose = !isWin && remainingTime <= 0;
   const isBankruptLose = !isWin && !isTimeoutLose && wallet <= 0;
-  const loseCauseText = isTimeoutLose
+  const loseCauseText = loseCause ?? (isTimeoutLose
     ? "超时未入库"
     : isBankruptLose
       ? "赔偿金耗尽"
       : loseText.includes("时间")
         ? "超时未入库"
-        : "挑战未完成";
+        : "挑战未完成");
 
   const activeSubText = (isWin ? winSubText : loseSubText).trim();
 
@@ -835,34 +834,13 @@ function GameCountdown({
 // =================================================================
 // --- 主组件：GameHUD ---
 // =================================================================
-function DistrictStatus({ collisionCount, targetSpotId, maxWallet, penalty, currentLevel, toggleHud }: Pick<GameHUDProps,
-  "collisionCount" | "targetSpotId" | "maxWallet" | "penalty" | "currentLevel" | "toggleHud">) {
-  const time = useGameTimerStore(s => s.remainingTime);
-  return (
-    <>
-      <div className="district-title"><strong>炼狱停车场</strong><span>停入目标车位 {targetSpotId}</span></div>
-      <div className="district-status">
-        <span role="timer" className={time <= 10 ? "is-urgent" : ""}>剩余 {formatMmSs(time)}</span>
-        <span>碰撞 {collisionCount}{penalty ? ` / ${Math.ceil(maxWallet / penalty)}` : ""}</span>
-        <span>关卡 {String(currentLevel).padStart(2, "0")}</span>
-        <button type="button" aria-label="展开工具栏" title="展开工具栏（H）" onClick={toggleHud}>
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="M1 3h16M1 9h16M1 15h16" />
-          </svg>
-        </button>
-      </div>
-      <button className="district-hide" type="button" onClick={toggleHud} title="收起工具栏（H）">精简界面 H</button>
-    </>
-  );
-}
-
 export const GameHUD: React.FC<GameHUDProps> = ({
-  districtView, toggleHud, penalty, maxWallet,
   wallet,
   collisionCount,
   difficultyStars,
   winText,
   loseText,
+  loseCause,
   winSubText,
   loseSubText,
   timeLimitSec,
@@ -887,7 +865,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     <>
       {!gameResult && (
         <>
-          {districtView && <DistrictStatus {...{ collisionCount, targetSpotId, maxWallet, penalty, currentLevel, toggleHud }} />}
           <GameCountdown
             currentLevel={currentLevel}
             remainingTimeProp={remainingTimeProp}
@@ -921,6 +898,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           wallet={wallet}
           winText={winText}
           loseText={loseText}
+          loseCause={loseCause}
           winSubText={winSubText}
           loseSubText={loseSubText}
           timeLimitSec={timeLimitSec}

@@ -1,5 +1,6 @@
-import { wallZones, flightEvent, sandGust, type Zone } from "../config/drivingChallenges";
-import { craneEvent, roofBarriers } from "../config/roofLayout";
+import { wallZones, deckNotice, flightEvent, launchTriggerZ, runwayStrip, sandGust, type Zone } from "../config/drivingChallenges";
+import { hitsBarrier } from "../config/parkingCollision";
+import { advanceHoist, createHoists, roofBarriers } from "../config/roofLayout";
 import { soundEvent } from "../audio/events";
 import { useMemo, useRef, type RefObject } from "react";
 import { useFrame } from "@react-three/fiber";
@@ -40,7 +41,7 @@ interface GamePhysicsSceneProps {
   wheelSpeedRef: RefObject<number>;
   mirrorViewports: MirrorViewports;
   onSceneReady: () => void;
-  onCollision: (damage: number) => void;
+  onCollision: (damage: number, fatal?: boolean) => void;
   onSyncWheelSpeed: (speed: number) => void;
   onExitGame: () => void;
   onParked: (parkedLevelIdx: number) => void;
@@ -74,27 +75,64 @@ export default function GamePhysicsScene({
 }: GamePhysicsSceneProps) {
   const { theme, challengeHint } = currentLevelConfig;
   const clock = useRef(0);
-  const hazard = useRef<Zone | null>(null);
+  const flight = useRef(flightEvent(null));
+  const launchStart = useRef<number | null>(null);
+  const hoists = useRef(useMemo(createHoists, []));
+  // Stable slots let the car latch each individual load until it lifts clear.
+  const hazards = useRef<(Zone | null)[]>([null, null]);
+  const warningSource = useRef("");
   const notice = useRef("");
   const garageHorn = useRef(false);
   useFrame((_, delta) => {
     if (!running) return;
-    clock.current += Math.min(delta, .1);
+    const dt = Math.min(delta, .1);
+    clock.current += dt;
     const t = clock.current;
     if (!theme) return;
     const pos = theme === "garage" || theme === "carrier" || theme === "roof"
       ? gameCarRBRef.current?.translation() : undefined;
-    const event = theme === "roof" ? craneEvent(t) : theme === "carrier" ? flightEvent(t) : null;
-    hazard.current = event?.zone ?? null;
-    const nearCrossing = theme === "roof" ? (pos?.x ?? -9) < -4 : (pos?.x ?? 8) > -.5;
-    const gust = theme === "desert" && sandGust(t) > .18;
-    const alert = nearCrossing && event?.warning;
-    const laneHint = theme === "carrier" && pos && pos.x < -.5 && pos.z > -20
-      ? "沿窄道直行，左前方是 B-4" : "";
-    const message = alert || laneHint || (gust ? "沙尘来袭，减速慢行" : t < 6 ? challengeHint ?? "" : "");
+    const x = pos?.x ?? currentLevelConfig.initialPos[0];
+    let deckMessage = "";
+    if (theme === "carrier" && pos) {
+      if (launchStart.current === null && pos.z <= launchTriggerZ) launchStart.current = t;
+      const previous = flight.current;
+      const next = flightEvent(launchStart.current === null ? null : t - launchStart.current);
+      flight.current = next;
+      hazards.current[0] = next.zone;
+      const q = gameCarRBRef.current!.rotation();
+      const safe = !hitsBarrier(x,pos.z,2*Math.atan2(q.y,q.w),currentVehicle.footprint,Infinity,[runwayStrip]);
+      deckMessage = deckNotice(next,safe,pos.z);
+      if (next.warning && (!previous.warning || next.seconds !== previous.seconds && next.seconds <= 3)) {
+        soundEvent({ type:"scene", cue:"warning" });
+        if (next.seconds === 3) soundEvent({ type:"scene", cue:"spool" });
+      }
+      if (next.phase === "passing" && previous.warning) soundEvent({ type:"scene", cue:"flyby" });
+    }
+    let crane;
+    if (theme === "roof" && pos) {
+      const q = gameCarRBRef.current!.rotation();
+      const yaw = 2 * Math.atan2(q.y,q.w);
+      const overlaps = (zone: Zone) => hitsBarrier(pos.x,pos.z,yaw,currentVehicle.footprint,Infinity,[zone]);
+      hoists.current.forEach((hoist, i) => {
+        advanceHoist(hoist,dt,overlaps);
+        hazards.current[i] = hoist.pose.zone;
+      });
+      crane = hoists.current.find(h => h.stopped)
+        ?? (x < -4 ? hoists.current[0] : x < 1.7 ? hoists.current[1] : undefined);
+    }
+    const gust = theme === "desert" && sandGust(t) > .02;
+    const alert = crane?.stopped ? "吊物已停，请移开车辆" : crane?.pose.warning || deckMessage;
+    const laneHint = theme === "roof" && x > -4 && x < 1.7
+      ? "向左借位，倒车进入 R-1"
+      : "";
+    const source = gust ? "wind" : crane?.pose.warning ? (crane === hoists.current[0] ? "entry" : "inner")
+      : "";
+    if (source !== warningSource.current) {
+      warningSource.current = source;
+      if (source) soundEvent({ type: "scene", cue: gust ? "wind" : "warning" });
+    }
+    const message = alert || laneHint || (gust ? "沙尘暴来袭，注意停车避让" : t < 6 ? challengeHint ?? "" : "");
     if (message !== notice.current) {
-      if (alert && !notice.current && event && (!("closed" in event) || event.closed)) soundEvent({ type: "scene", cue: "warning" });
-      if (gust) soundEvent({ type: "scene", cue: "wind" });
       notice.current = message;
       onNotice(message);
     }
@@ -122,14 +160,14 @@ export default function GamePhysicsScene({
   return (
     <>
       <VehicleContact carRef={gameCarVisualRef} vehicle={currentVehicle} />
-      <DrivingAtmosphere clock={clock} celebrating={celebrating} level={currentLevelConfig} carRef={gameCarVisualRef} />
+      <DrivingAtmosphere flight={flight} hoists={hoists} clock={clock} celebrating={celebrating} level={currentLevelConfig} carRef={gameCarVisualRef} />
       <Physics timeStep="vary" updatePriority={-0.2}>
         <GameCar
           key={`car-${currentModel}-${resetKey}`}
           currentModel={currentModel}
           cameraMode={drivingCameraMode}
           enableSpaceJump={isSpaceJumpEnabled}
-          challenge={{theme: theme ?? "city", clock, hazard}}
+          challenge={{theme: theme ?? "city", clock, hazards}}
           frozen={!running}
           fixedZones={barriers}
           fixedEdge={currentLevelConfig.theme === "roof" && currentLevelConfig.boundary

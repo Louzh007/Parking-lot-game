@@ -1,5 +1,4 @@
-import { runwayX } from "../../../config/drivingChallenges";
-import { perimeter } from "../../../config/carrierLayout";
+import { deckEdge, perimeter, refugeHalfLength, refuges, runwayHalfWidth } from "../../../config/carrierLayout";
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -24,34 +23,32 @@ function deckSkin() {
       vec3 steel = mix(vec3(.067,.072,.084), vec3(.168,.165,.151), scuff);
       steel *= .48+.93*clamp(diffuseColor.g*5.,0.,1.);
       steel *= 1.0-.27*max(seam.x,seam.y);
-      float skid = abs(abs(p.x-1.34-.18*sin(p.y*.78))-.41);
+      float ax=abs(p.x);
+      float skid = abs(ax-.48-.09*sin(p.y*.78));
       steel *= 1.-.4*(1.-smoothstep(.038,.114,skid))*smoothstep(.3,.56,scuff);
-      float ax=abs(p.x-${runwayX});
-      float crossing=step(abs(p.y+10.45),1.85);
-      float route=step(-3.2,p.x)*step(p.x,10.05)*crossing;
-      float white = 1.-smoothstep(.092,.106+halfPixel.x,abs(ax-3.1));
-      float shortBar=step(3.09,ax)*step(ax,4.14)*step(mod(p.y+4.,7.5),.51);
-      white=max(white, shortBar * (1.-step(4.,p.y)*step(p.y,15.)));
-      white=max(white,step(abs(ax-4.12),.04)*step(p.y,-31.));
-      float yellow = 1.-smoothstep(.075,.093+halfPixel.x,ax);
-      float border = step(abs(abs(p.x)-6.04),.043)*(1.-crossing);
-      white*=step(p.x,6.48)*(1.-route);
-      yellow*=1.-route;
-      float edge=abs(abs(p.y+10.45)-1.78);
-      white=max(white,step(edge,.055)*route*step(.5,fract(p.x)));
-      yellow=max(yellow,step(abs(p.x-6.61),.085)*crossing);
-      float dash = step(.5,fract(p.y/.87));
-      vec2 pad = p.x > 0. ? p-vec2(12.8,-12.72) : p-vec2(-13.05,14.61);
-      float ring = step(0.,p.x)*(1.-smoothstep(.046,.059+halfPixel.y,abs(length(pad)-3.7)));
-      float apron = step(abs(p.x+8.05),.051)*step(-2.6,p.y)*step(p.y,16.9);
-      float bay = step(abs(abs(p.y-7.15)-9.75),.052)*step(-17.9,p.x)*step(p.x,-8.05);
-      float apronInk=max(apron,bay);
-      white=max(white,ring);
-      yellow=max(yellow,apronInk);
-      float paint=max(max(white,yellow),border);
-      vec3 ink=mix(vec3(.84,.81,.72),vec3(.84,.48,.073),yellow);
-      ink=mix(ink,mix(vec3(.67,.073,.04),vec3(.9,.83,.65),dash),border);
-      steel=mix(steel,ink,paint*clamp(.23+.95*scuff-.42*parkingWeather.a,0.,.94));
+      float lane=${runwayHalfWidth.toFixed(3)};
+      float dash=1.-smoothstep(.54,.58+halfPixel.y,abs(mod(p.y,2.)-1.));
+      float yellow=(1.-smoothstep(.068,.084+halfPixel.x,abs(ax-lane)))*dash;
+      float white=(1.-smoothstep(.047,.065+halfPixel.x,ax))*step(.6,mod(p.y,3.6));
+      float threshold=step(40.,abs(p.y))*step(.45,ax)*step(ax,lane-.28);
+      white=max(white,threshold*step(.55,fract(2.*ax))*step(mod(p.y+2.,10.),1.5));
+      vec2 pad=p-vec2(13.,18.);
+      white=max(white,1.-smoothstep(.055,.076+halfPixel.y,abs(length(pad)-3.7)));
+      // A blue hatched shoulder with twin outboard chevrons at each refuge.
+      float dz=${refuges.map(z => 'abs(p.y-('+z.toFixed(3)+'))').reduce((a,b)=>'min('+a+','+b+')')};
+      float outer=${deckEdge.toFixed(3)};
+      float edge=max(max(lane+.13-ax,ax-outer+.12),dz-${(refugeHalfLength-.12).toFixed(3)});
+      float pocket=1.-smoothstep(0.,halfPixel.x+halfPixel.y,edge);
+      float hatch=1.-smoothstep(.058,.069+halfPixel.x+halfPixel.y,abs(mod(p.y+ax*.69,.58)-.29));
+      float frame=1.-smoothstep(.06,.079+halfPixel.x+halfPixel.y,abs(edge));
+      float cyan=max(frame,pocket*(.25+.38*hatch));
+      steel=mix(steel,vec3(.018,.46,.72),cyan*(.8+.2*scuff));
+      float arrow=ax+.78*dz;
+      float chevrons=min(abs(arrow-4.17),abs(arrow-4.6));
+      white=max(white,pocket*step(dz,.54)*(1.-smoothstep(.095,.122+halfPixel.x,chevrons)));
+      float paint=max(white,yellow);
+      vec3 ink=mix(vec3(.84,.81,.72),vec3(1.,.51,.035),yellow);
+      steel=mix(steel,ink,paint*clamp(.47+.88*scuff-.42*parkingWeather.a,0.,.97));
       // Recessed tie-downs with recessed crossbars. Fade below one pixel.
       vec2 stud=(fract((p+.17)/1.44)-.5)*1.44;
       float r=length(stud);
@@ -66,7 +63,7 @@ function deckSkin() {
       diffuseColor.rgb=steel*(1.-.35*rain);
     `);
   };
-  mat.customProgramCacheKey=()=>"carrier-steel-v1";
+  mat.customProgramCacheKey=()=>"carrier-steel-v3";
   return mat;
 }
 

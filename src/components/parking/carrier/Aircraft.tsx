@@ -1,19 +1,22 @@
 import { useFrame } from "@react-three/fiber";
-import { flightEvent } from "../../../config/drivingChallenges";
-import { soundEvent } from "../../../audio/events";
+import type { DeckFlight } from "../../../config/drivingChallenges";
+import { jetRows, jetOffset } from "../../../config/carrierLayout";
 import { useEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import JetFlame from "./JetFlame";
 
 // Local coordinates before the deck's common scenery scale. All models face +Z.
 type Pose = readonly [x: number, z: number, yaw: number];
-const slate: Pose[] = [
-  [-8.1, -.06, 1.42], [-8.14, 8.83, 1.17], [-7.18, -22.52, 1.45],
-];
-const pearl: Pose[] = [
-  [-9.92, 4.3, 1.28], [-7.15, -17.95, 1.46], [-6.30, 17.9, 3.1],
-];
-const helipad: Pose = [8.42, -8.37, -1.23];
+const sceneryScale = 1.52;
+const slate: Pose[] = [], pearl: Pose[] = [];
+jetRows.forEach((z,i) => {
+  for (const side of [-1,1]) {
+    const batch = (i%2 === 0) === (side > 0) ? slate : pearl;
+    batch.push([side*jetOffset/sceneryScale, z/sceneryScale, -side*Math.PI/2]);
+  }
+});
+const helipad: Pose = [13/sceneryScale, 18/sceneryScale, -1.23];
 const helicopterScale = .34;
 
 // Project thin painted bands, panel breaks and a contrasting fin tip in local
@@ -99,19 +102,16 @@ function contactPatches() {
   return g;
 }
 
-export default function Aircraft({clock}: {clock: React.RefObject<number>}) {
-  const passing = useRef<THREE.Mesh>(null);
-  const audible = useRef(false);
+export default function Aircraft({flight}: {flight: React.RefObject<DeckFlight>}) {
+  const passing = useRef<THREE.Group>(null);
   useFrame(() => {
     const mesh = passing.current;
     if (!mesh) return;
-    const { x, y, z, pitch } = flightEvent(clock.current);
-    mesh.visible = z > -200;
-    mesh.position.set(x/1.52, y/1.52, z/1.52);
+    const { x, y, z, pitch, phase } = flight.current;
+    mesh.visible = (phase === "passing" || phase === "clear") && z > -200;
+    if (!mesh.visible) return;
+    mesh.position.set(x/sceneryScale, y/sceneryScale, z/sceneryScale);
     mesh.rotation.set(-pitch, Math.PI, 0, "YXZ");
-    const near = z < 16 && z > -25;
-    if (near && !audible.current) soundEvent({ type:"scene", cue:"flyby" });
-    audible.current = near;
   });
   const [jet, helicopter] = useGLTF(["/models/carrier/flightline.glb","/models/carrier/zhishengji.glb"]);
   const material=useMemo(paint,[]);
@@ -133,9 +133,11 @@ export default function Aircraft({clock}: {clock: React.RefObject<number>}) {
   },[helicopter]);
   const patches = useMemo(contactPatches,[]);
   useEffect(()=>()=>{ jets.dispose(); second.dispose(); material.dispose(); patches.dispose(); },[jets,second,material,patches]);
-  return <group name="parked-aircraft">
-    <mesh ref={passing} geometry={(jet.nodes.Slate as THREE.Mesh).geometry}
-      material={material} castShadow receiveShadow />
+  return <group name="parked-aircraft" scale={sceneryScale}>
+    <group ref={passing}>
+      <mesh geometry={(jet.nodes.Slate as THREE.Mesh).geometry} material={material} castShadow receiveShadow />
+      <JetFlame flight={flight} scale={sceneryScale} />
+    </group>
     <primitive object={jets} />
     <primitive object={second} />
     <primitive object={aircraft} />

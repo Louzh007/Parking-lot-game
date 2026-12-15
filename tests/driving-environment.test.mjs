@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -130,7 +131,68 @@ test("roof crane warns, blocks the entrance, then clears the approach to R-1", a
     assert.ok(blocked(-5,-9), "cabin");
     assert.ok(blocked(9,-8), "materials");
     assert.ok(blocked(0,edge-.45), "perimeter");
-    assert.ok(!blocked(1.75,3.25), "target");
+    const target = boxes.get("R-1").getCenter(new Vector3());
+    assert.ok(!blocked(target.x,target.z), "target");
+  }
+});
+
+test("inner hoist warns before crossing the lane, leaving a safe wait between both cranes", async () => {
+  const { level, boxes } = await lotLayout(4);
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { innerCraneEvent, innerHoistX, craneEvent } = await load("src/config/roofLayout.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  assert.equal(level.silentEmptySpots?.length ?? 0, 0);
+  assert.equal(boxes.size, 12);
+  assert.ok(!level.propObstacles.some(p => p.kind === "dianpingche"));
+  assert.ok(innerCraneEvent(6.3).warning && !innerCraneEvent(6.3).zone);
+  assert.ok(innerCraneEvent(10).zone && innerCraneEvent(10).warning);
+  assert.deepEqual(innerCraneEvent(24), innerCraneEvent(10));
+  assert.equal(innerCraneEvent(14).zone, null);
+  const right = boxes.get("R-1").min.x, left = boxes.get("TL-3").max.x;
+  assert.ok(Math.abs(right-left-2.68) < 1e-6);
+  for (let tick = 0; tick < 140; tick++) {
+    const t = tick / 10;
+    const active = [craneEvent(t).zone, innerCraneEvent(t).zone].filter(Boolean);
+    if (!active.length) continue;
+    assert.equal(active.length, 1);
+    for (const { footprint, label } of VEHICLES) {
+      assert.ok(!hitsBarrier(-3.18,0,0,footprint,Infinity,active),label);
+      if (t === 10) {
+        // No room to wait on either side of the load in the narrowed aisle.
+        for (let x = left+footprint.halfWidth; x <= right-footprint.halfWidth; x+=.02) {
+          assert.ok(hitsBarrier(x,0,Math.PI/2,footprint,Infinity,active),label);
+        }
+        assert.ok(hitsBarrier(innerHoistX,0,0,footprint,Infinity,active),label);
+      }
+    }
+    for (const [x0,x1,z0,z1] of active) {
+      const load = new Box3(new Vector3(x0,0,z0), new Vector3(x1,1,z1));
+      for (const [id, bay] of boxes) assert.ok(!load.intersectsBox(bay),id);
+    }
+  }
+});
+
+test("either hoist stops on contact, keeps its pose and resumes independently when clear", async () => {
+  const { createHoists, advanceHoist } = await load("src/config/roofLayout.ts");
+  const { hitsBarrier, barrierDepth } = await load("src/config/parkingCollision.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  for (const { footprint } of VEHICLES) for (const i of [0,1]) {
+    const pair = createHoists(), load = pair[i], other = pair[1-i];
+    const t = i ? 10 : 4;
+    const x = load.sample(t).zone[0] - footprint.halfLength - footprint.centerX + .02;
+    const touching = zone => hitsBarrier(x,0,0,footprint,Infinity,[zone]);
+    for (const h of pair) advanceHoist(h,t,touching);
+    const pose = structuredClone(load.pose);
+    const depth = dx => barrierDepth(x+dx,0,0,footprint,Infinity,[pose.zone]);
+    assert.ok(depth(.1) > depth(0) && depth(0) > 0 && depth(-.1) < 0);
+    for (const h of pair) advanceHoist(h,2,touching);
+    assert.ok(load.stopped && !other.stopped);
+    assert.deepEqual(load.pose,pose);
+    assert.equal(load.elapsed,t);
+    assert.equal(other.elapsed,t+2);
+    advanceHoist(load,.02,()=>false);
+    assert.ok(!load.stopped);
+    assert.deepEqual(load.pose,load.sample(t+.02));
   }
 });
 
@@ -429,14 +491,20 @@ test("desert keeps the four parallel bays and alternates dust gusts with clear d
   const { sandGust } = await load("src/config/drivingChallenges.ts");
   checkBayClearances(boxes,lot);
   assert.deepEqual(level.targetSpots, ["A-3"]);
-  assert.equal(boxes.size, 4);
+  assert.equal(boxes.size, 12);
+  for (const side of ["W","E"]) {
+    for (let i=1;i<=4;i++) assert.ok(boxes.has(`${side}-${i}`));
+  }
+  assert.equal(level.silentEmptySpots?.length ?? 0, 0);
   const size = boxes.get("A-3").getSize(new Vector3());
   assert.ok(size.x > 3 && size.z < 1.4);
   assert.equal(sandGust(0), 0);
   assert.ok(sandGust(4) > 0 && sandGust(4) < sandGust(6));
   assert.equal(sandGust(6), 1);
-  assert.equal(sandGust(10), 0);
-  assert.equal(sandGust(25), sandGust(6));
+  for (let t=5.5;t<=8;t+=.1) assert.equal(sandGust(t),1);
+  assert.ok(sandGust(10) < sandGust(9));
+  assert.equal(sandGust(11), 0);
+  assert.equal(sandGust(28), sandGust(6));
 });
 
 test("desert light and material variants leave the city defaults intact", async () => {
@@ -460,12 +528,12 @@ test("coast bays meet at 45 degrees and only nose-in parking faces the sea", asy
   const { headingMatches } = await load("src/config/drivingChallenges.ts");
   const level = GAME_LEVELS[1];
   const row = expandParkingLayoutToSpots(level).filter(s => s.id.startsWith("S-"));
-  assert.deepEqual(level.targetSpots, ["S-4"]);
+  assert.deepEqual(level.targetSpots, ["S-3"]);
   assert.equal(row.length, 6);
   // Project onto each bay's local transverse axis. World AABBs overlap by design.
   for (const [i, spot] of row.entries()) {
     const yaw = spot.rotation[1];
-    assert.equal(yaw, Math.PI/4);
+    assert.equal(yaw, -Math.PI/4);
     if (i) {
       const pitch = (spot.position[0]-row[i-1].position[0]) * Math.cos(yaw);
       assert.ok(Math.abs(pitch-spot.spotWidth) < 1e-6);
@@ -474,6 +542,49 @@ test("coast bays meet at 45 degrees and only nose-in parking faces the sea", asy
     assert.ok(!headingMatches(yaw-Math.PI/2,level.goalHeading));
     assert.ok(headingMatches(yaw-Math.PI/2));
   }
+});
+
+test("coast whale embeds its painted skin, weighted skeleton and swimming clip", async () => {
+  const glb = await readFile("public/models/coast/blue-whale.glb");
+  const asset = JSON.parse(glb.toString("utf8",20,20+glb.readUInt32LE(12)));
+  const body = asset.nodes.find(n => n.skin !== undefined);
+  const { attributes, material } = asset.meshes[body.mesh].primitives[0];
+  assert.ok(attributes.WEIGHTS_0 != null && attributes.JOINTS_0 != null);
+  const skin = asset.skins[body.skin];
+  for (const name of ["locator4", "locator5", "locator6"]) {
+    assert.ok(skin.joints.some(i => asset.nodes[i].name === name), name);
+  }
+  assert.ok(asset.animations[0].channels.some(c =>
+    c.target.path === "rotation" && skin.joints.includes(c.target.node)));
+  const texture = asset.materials[material].pbrMetallicRoughness.baseColorTexture.index;
+  assert.ok(asset.images[asset.textures[texture].source].bufferView != null);
+});
+
+test("whale breaches offshore, banks and returns below the waves before the shot ends", async () => {
+  const { breachPose, WHALE_Z, TAKEOFF, APEX, LANDING, BREACH_SECONDS, SPLASH_X } =
+    await load("src/config/coastBreach.ts");
+  const { getLighting } = await load("src/config/drivingEnvironment.ts");
+  assert.ok(WHALE_Z < -40 && Math.abs(WHALE_Z) < getLighting({period:"day",rain:true},"coast").distance);
+  const start = breachPose(TAKEOFF), top = breachPose(APEX), end = breachPose(LANDING);
+  assert.ok(start.y < 0 && top.y > end.y && top.y > 0);
+  assert.ok(start.pitch > top.pitch && top.pitch > 0 && end.pitch < 0);
+  assert.ok(start.roll > top.roll && top.roll > end.roll);
+  assert.ok(start.stroke < top.stroke && top.stroke < end.stroke);
+  assert.ok(Math.abs(end.x-SPLASH_X) < .25);
+  assert.ok(breachPose(BREACH_SECONDS).y < -5);
+});
+
+test("whale arches before the tail lifts and slows down through water contact", async () => {
+  const { breachPose, NOSE_ENTRY, LANDING, TAIL_ENTRY } = await load("src/config/coastBreach.ts");
+  const arch = breachPose(2.63);
+  assert.ok(arch.pitch < 0 && arch.back < 0 && arch.tail < 0);
+  const lift = breachPose(NOSE_ENTRY);
+  assert.ok(lift.back > 0 && lift.tail < 0 && lift.flukes < 0);
+  const follow = breachPose(LANDING + .1);
+  assert.ok(follow.back > 0 && follow.tail > 0 && follow.flukes < 0);
+  assert.ok(breachPose(TAIL_ENTRY).flukes > 0);
+  const speed = t => (breachPose(t+.01).x - breachPose(t).x) / .01;
+  assert.ok(speed(NOSE_ENTRY) > speed(TAIL_ENTRY) && speed(TAIL_ENTRY) > 0);
 });
 
 test("coast weather follows the shared day cycle and trees stay outside the drivable lot", async () => {
@@ -512,43 +623,101 @@ test("coast arcs preserve the cropped source aspect and meet without vertical st
   geo.dispose();
 });
 
-test("carrier crossing closes before the flight, while the waiting pad and B-4 stay safe", async () => {
-  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
-  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
-  const { carrierBarriers } = await load("src/config/carrierLayout.ts");
-  const { wallZones, deckDrift, deckRoll, flightEvent, runwayX } = await load("src/config/drivingChallenges.ts");
-  const { VEHICLES } = await load("src/config/vehicles.ts");
-  const level = GAME_LEVELS[6];
-  assert.deepEqual(level.targetSpots, ["B-4"]);
-  assert.equal(level.spotWidth, 1.2);
-  const [tx,,tz] = expandParkingLayoutToSpots(level).find(s => s.id === "B-4").position;
-  const [x,,z] = level.initialPos;
-  const zones = [...carrierBarriers, ...wallZones(level)];
-  assert.ok(flightEvent(0).closed && flightEvent(0).warning);
-  assert.ok(!flightEvent(6).closed && !flightEvent(6).zone);
-  assert.ok(flightEvent(2).z > z && flightEvent(5).z < z);
+test("deck launch is progress-triggered, with a six second warning and a 22 second cycle", async () => {
+  const { flightEvent, deckNotice, deckRoll, deckDrift, launchTriggerZ } = await load("src/config/drivingChallenges.ts");
+  assert.equal(flightEvent(null).phase,"idle");
+  assert.equal(flightEvent(null).zone,null);
+  assert.ok(launchTriggerZ < 12 && launchTriggerZ > 8);
+  for (let i=0;i<6;i++) {
+    const f = flightEvent(i);
+    assert.equal(f.phase,"warning");
+    assert.equal(f.seconds,6-i);
+    assert.ok(f.closed && !f.zone);
+    assert.match(deckNotice(f,true,1),/^safe/);
+    assert.match(deckNotice(f,false,1),/^warning/);
+  }
+  assert.equal(flightEvent(6).phase,"passing");
+  assert.ok(flightEvent(6).z > 18 && flightEvent(9).z < -40);
+  assert.ok(flightEvent(9.5).y > 1 && !flightEvent(9.5).zone);
+  assert.equal(flightEvent(10).phase,"clear");
+  assert.equal(flightEvent(10).seconds,18);
+  assert.deepEqual(flightEvent(22),flightEvent(0));
   assert.ok(deckRoll(1)*deckRoll(5) < 0);
   assert.ok(deckDrift(1,.2)*deckDrift(5,.2) < 0);
   assert.equal(Math.abs(deckDrift(1,0)), 0);
+});
+
+test("deck has one through lane, separated refuges and one tight reverse parallel bay", async () => {
+  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { carrierBarriers, jetRows, refuges, runwayHalfWidth, deckEdge } = await load("src/config/carrierLayout.ts");
+  const { flightEvent, runwayStrip } = await load("src/config/drivingChallenges.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const level = GAME_LEVELS[6];
+  const spots = expandParkingLayoutToSpots(level);
+  assert.deepEqual(level.targetSpots, ["B-3"]);
+  assert.ok(level.reverseEntry && level.goalHeading === Math.PI/2);
+  assert.equal(level.silentEmptySpots?.length ?? 0,0);
+  assert.equal(spots.length,10);
+  const [tx,,tz] = spots.find(s => s.id === "B-3").position;
+  assert.ok(tx < 0 && level.spotWidth <= 1.18 && level.spotDepth <= 3);
+  assert.ok(deckEdge - runwayHalfWidth <= 2);
+  assert.equal(refuges.length,4);
   for (const { footprint, label } of VEHICLES) {
-    const blocked = (u,v,yaw=level.initialRotY) => hitsBarrier(u,v,yaw,footprint,Infinity,zones);
-    for (let u=x; u>=-3; u-=.05) assert.ok(!blocked(u,z), label);
-    for (let v=z; v>=-24; v-=.05) assert.ok(!blocked(-3.15,v,Math.PI/2), label);
-    assert.ok(!blocked(tx,tz,Math.PI/2));
-    assert.ok(blocked(6.25,tz) && blocked(-6.6,tz), "deck edges");
-    assert.ok(blocked(0,-73,Math.PI/2) && blocked(0,53.4,Math.PI/2), "both ends");
-    let passes = false;
-    for (let i=0; i<190; i++) {
-      const event = flightEvent(i/10);
-      if (!event.zone) continue;
-      const hit = (u,v) => hitsBarrier(u,v,level.initialRotY,footprint,Infinity,[event.zone]);
-      assert.ok(!hit(x,z) && !hit(tx,tz), label);
-      if (hit(runwayX,z)) {
-        assert.ok(event.closed);
-        passes = true;
+    const blocked = (x,z,yaw=Math.PI/2) => hitsBarrier(x,z,yaw,footprint,Infinity,carrierBarriers);
+    const [x,,z] = level.initialPos;
+    for (let u=x; u>=0; u-=.05) assert.ok(!blocked(u,z,level.initialRotY), label);
+    for (let v=z; v>=tz-5; v-=.05) assert.ok(!blocked(0,v), label);
+    assert.ok(!blocked(tx,tz), label);
+    for (const side of [-1,1]) {
+      const safeX = side*(runwayHalfWidth+deckEdge)/2;
+      for (const row of jetRows) {
+        for (let u=runwayHalfWidth;u<=deckEdge;u+=.05) assert.ok(blocked(u*side,row),label);
+      }
+      for (const gap of refuges) {
+        assert.ok(!blocked(safeX,gap) && blocked(safeX,gap,0),label);
+        assert.ok(!hitsBarrier(safeX,gap,Math.PI/2,footprint,Infinity,[runwayStrip]));
+        assert.ok(hitsBarrier(safeX,gap,Math.PI/4,footprint,Infinity,[runwayStrip]));
       }
     }
-    assert.ok(passes);
+    for (const v of [...refuges,tz]) {
+      const { zone } = flightEvent(6+Math.sqrt((42-v)/10));
+      assert.ok(hitsBarrier(0,v,Math.PI/2,footprint,Infinity,[zone]));
+      assert.ok(!hitsBarrier(tx,v,Math.PI/2,footprint,Infinity,[zone]));
+      assert.ok(hitsBarrier(tx,v,Math.PI/2+.28,footprint,Infinity,[zone]));
+    }
+  }
+});
+
+test("deck rails follow three sides of each refuge and allow a shunt back onto the runway", async () => {
+  const { deckStops, carrierBarriers, refuges, runwayHalfWidth, deckEdge, refugeHalfLength } =
+    await load("src/config/carrierLayout.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const railAt = (x,z) => deckStops.some(([l,r,b,f]) => l<=x && x<=r && b<=z && z<=f);
+  for (const side of [-1,1]) for (const gap of refuges) {
+    const lip = side*(runwayHalfWidth+.05);
+    assert.ok(!railAt(lip,gap) && railAt(side*(deckEdge+.05),gap));
+    for (const sign of [-1,1]) {
+      const end = gap+sign*(refugeHalfLength+.05);
+      for (let x=runwayHalfWidth+.05;x<deckEdge;x+=.1) assert.ok(railAt(side*x,end));
+      assert.ok(railAt(lip,end+sign*.6));
+    }
+    // Full-lock S turns in and out, with a straight reverse between them.
+    for (const { wheelbase, footprint, label } of VEHICLES) {
+      const check = (x,z,angle) => assert.ok(!hitsBarrier(side*x,gap+footprint.centerX+z,
+        Math.PI/2-side*angle,footprint,Infinity,carrierBarriers), label);
+      const radius = wheelbase/Math.tan(.52), offset = 3.77, shunt = .875;
+      const angle = Math.acos(1-offset/(2*radius));
+      for (let i=0;i<=50;i++) {
+        const u = angle*i/50, dx = radius*(1-Math.cos(u)), dz = radius*Math.sin(u);
+        for (const sign of [-1,1]) {
+          check(offset-dx,sign*(dz-shunt),sign*u);
+          check(dx,sign*(2*radius*Math.sin(angle)-dz-shunt),sign*u);
+        }
+        check(offset,shunt*(i/25-1),0);
+      }
+    }
   }
 });
 
@@ -568,10 +737,10 @@ test("carrier dusk does not overwrite weather selected outside the level", async
 });
 
 for (const [index, theme, targets, zones] of [
-  [5, "iceland", ["A-4","A-5","A-6"], "snowRails"],
+  [5, "iceland", ["A-4","A-5"], "snowRails"],
   [3, "garage", ["A-6"], "garageBarriers"],
 ]) {
-  test(`${theme} keeps the A-6 approach open and all marked bays clear`, async () => {
+  test(`${theme} keeps the approach and marked bays clear of parked vehicles`, async () => {
     const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
     const { hitsBarrier } = await load("src/config/parkingCollision.ts");
     const { wallZones } = await load("src/config/drivingChallenges.ts");
@@ -581,8 +750,15 @@ for (const [index, theme, targets, zones] of [
     const barriers = [...northern[zones], ...wallZones(level)];
     assert.deepEqual(level.targetSpots, targets);
     const spots = expandParkingLayoutToSpots(level);
+    if (theme === "garage") {
+      assert.equal(level.silentEmptySpots?.length ?? 0, 0);
+      assert.equal(spots.length, 24);
+      const b1x = spots.find(s=>s.id === "B-1").position[0];
+      const a6x = spots.find(s=>s.id === "A-6").position[0];
+      assert.ok(Math.abs(b1x - a6x) < .2);
+    }
     for (const spot of spots) {
-      if (targets.includes(spot.id) || level.silentEmptySpots.includes(spot.id)) continue;
+      if (targets.includes(spot.id) || level.silentEmptySpots?.includes(spot.id)) continue;
       const [x,,z] = spot.position;
       const halfWidth = (spot.spotWidth ?? level.spotWidth)/2;
       const halfDepth = spot.spotDepth/2;
@@ -596,16 +772,86 @@ for (const [index, theme, targets, zones] of [
       for (const id of targets) {
         const [x,,z] = spots.find(spot => spot.id === id).position;
         assert.ok(!blocked(x,z), label);
-        if (id === "A-6") for (let v=z; v<=8; v+=.05) assert.ok(!blocked(x,v), label);
+      }
+      if (theme === "iceland") {
+        const [x,,z] = spots.find(s=>s.id === "A-6").position;
+        assert.ok(blocked(x,z), "A-6 is occupied by the pickup");
+        for (let v=1; v<=8; v+=.05) assert.ok(!blocked(x,v), label);
       }
       assert.ok(blocked(11.24,5.8), "end wall");
       if (theme === "garage") {
+        assert.equal(level.initialRotY, Math.PI);
+        const [x,,z] = spots.find(s=>s.id === "B-1").position;
+        assert.ok(blocked(x,z), "B-1 blocks the shortcut opposite A-6");
+        // Follow the left aisle past the junction, then back along the cross aisle.
+        for (let u=0; u>=-6.45; u-=.05) assert.ok(!blocked(u,8,Math.PI), label);
+        for (let v=8; v>=-2; v-=.05) assert.ok(!blocked(-6.45,v), label);
+        for (let u=-5.8; u<=.7; u+=.05) assert.ok(!blocked(u,-.15,Math.PI), label);
         assert.ok(blocked(0,-8.25), "mall entrance");
         assert.ok(blocked(northern.strayCart.x,northern.strayCart.z), "shopping cart");
       }
     }
   });
 }
+
+test("garage and roof require reversing into the target, allow centring and reset after leaving", async () => {
+  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
+  const { reverseInBay } = await load("src/config/drivingChallenges.ts");
+  for (const [index,goal] of [[3,-Math.PI/2],[4,Math.PI]]) {
+    const level = GAME_LEVELS[index];
+    assert.equal(level.reverseEntry, true);
+    assert.equal(level.goalHeading, goal);
+    const spot = expandParkingLayoutToSpots(level).find(s => s.id === level.targetSpots[0]);
+    const [x,,z] = spot.position;
+    const width = spot.spotWidth ?? level.spotWidth;
+    const sample = (entered,speed,distance=0,yaw=goal) => reverseInBay(entered,
+      x + distance*Math.cos(goal), z - distance*Math.sin(goal), yaw, speed, goal, spot, width, spot.spotDepth);
+    assert.equal(sample(false,.04),false);
+    assert.equal(sample(false,0),false);
+    assert.equal(sample(false,-.04,0,goal + Math.PI),false);
+    assert.equal(sample(false,-.04),true);
+    assert.equal(sample(true,.02,.12),true);
+    assert.equal(sample(true,0,.12),true);
+    assert.equal(sample(true,.06,spot.spotDepth/2 + .01),false);
+  }
+});
+
+test("ice increases stopping distance in both gears across frame rates", async () => {
+  const { iceSlip, rollingSpeed } = await load("src/config/drivingChallenges.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const distance = (initial, fps, braking, z) => {
+    const step = 60/fps;
+    let speed = initial, x = 0;
+    for (let i=0; speed && i<fps*6; i++) {
+      speed = rollingSpeed(speed, braking, iceSlip(z,speed), step);
+      x += speed * VEHICLES[0].wheelRadius * step;
+    }
+    assert.equal(speed,0);
+    return x;
+  };
+  assert.equal(rollingSpeed(.2,false,0,1),.2*.95);
+  assert.equal(rollingSpeed(.2,true,0,1),.2*.9);
+  for (const fps of [30,60,120]) {
+    const coast = distance(.2,fps,false,8);
+    const brake = distance(.2,fps,true,8);
+    assert.ok(coast > 3.2 && coast < 3.5);
+    assert.ok(brake > 1 && brake < 1.3);
+    assert.equal(distance(-.2,fps,false,8),-coast);
+    assert.equal(distance(-.2,fps,true,8),-brake);
+    assert.ok(distance(.2,fps,false,-2) > 1.4);
+    assert.ok(Math.abs(distance(-.03,fps,true,-2)) < .05);
+  }
+});
+
+test("ice steering keeps turning briefly after release and responds directly at a crawl", async () => {
+  const { iceSlip, iceSteering } = await load("src/config/drivingChallenges.ts");
+  for (const fps of [30,60,120]) {
+    let steer = .52;
+    for (let i=0;i<fps/2;i++) steer = iceSteering(steer,0,iceSlip(8,.2),1/fps);
+    assert.ok(steer > .06 && steer < .07);
+    assert.equal(iceSteering(steer,-.2,iceSlip(8,.03),1/fps),-.2);
+  }
+});
 
 test("ice retains lateral inertia at speed but recovers grip at the bays and stops drifting", async () => {
   const { iceSlip, lateralVelocity } = await load("src/config/drivingChallenges.ts");

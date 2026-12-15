@@ -9,7 +9,6 @@ import CoastalBackdrop from "./CoastalBackdrop";
 import Sakura from "./Sakura";
 import Sea from "./Sea";
 import Promenade from "./Promenade";
-import { SEA_TARGET } from "../../../config/coastChallenge";
 
 export default function CherryCoast({ celebrating = false }: { celebrating?: boolean }) {
   const scenery=useRef<THREE.Group>(null);
@@ -38,7 +37,7 @@ export default function CherryCoast({ celebrating = false }: { celebrating?: boo
 }
 
 function Markings() {
-  const { paint, lines, arrow }=useMemo(()=>{
+  const { paint, lines }=useMemo(()=>{
     const source=getParkingPaintMaterial("road-center");
     const paint=source.clone();
     paint.onBeforeCompile=source.onBeforeCompile;
@@ -48,29 +47,14 @@ function Markings() {
     function stripe(x:number,z:number,w:number,d:number,yaw=0) {
       pieces.push(new THREE.PlaneGeometry(w,d).rotateX(-Math.PI/2).rotateY(yaw).translate(x,.002,z));
     }
-    for(const z of [-4.85,5.41]) for(let i=-3;i<=3;i++) stripe(i*2,z,.93,.055);
-    // Local -Z points to the wheel stop. Rotate with the target bay.
-    const arrow = new THREE.Shape();
-    arrow.moveTo(0,.69);
-    arrow.lineTo(.395,.12);
-    arrow.lineTo(.112,.12);
-    arrow.lineTo(.112,-.56);
-    arrow.lineTo(-.112,-.56);
-    arrow.lineTo(-.112,.12);
-    arrow.lineTo(-.395,.12);
-    arrow.closePath();
+    // 虚线沿着海边通道和底部绕行通道的中间铺设。
+    for(const z of [-6.58,6.87]) for(let i=-3;i<=3;i++) stripe(i*2,z,.93,.055);
     const lines=mergeGeometries(pieces)!;
     pieces.forEach(p=>p.dispose());
-    return {paint,lines,arrow};
+    return {paint,lines};
   },[]);
   useEffect(()=>()=>{paint.dispose();lines.dispose();},[paint,lines]);
   return <>
     <mesh geometry={lines} material={paint} receiveShadow />
-    <group position={SEA_TARGET.position} rotation={SEA_TARGET.rotation}>
-      <mesh position-y={.009} rotation-x={-Math.PI / 2}>
-        <shapeGeometry args={[arrow]} />
-        <meshBasicMaterial color="#cbff60" toneMapped={false} />
-      </mesh>
-    </group>
   </>;
 }

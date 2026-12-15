@@ -94,7 +94,7 @@ const desertProfiles: Record<Period, Lighting> = {
 
 const coastProfiles: Record<Period, Lighting> = {
   dawn: { ...profiles.dawn, sun: [-15, 6, -25], sky: "#7aaada", horizon: "#ffe1de", haze: "#e1c6cd", distance: 88 },
-  day: { ...profiles.day, sky: "#317bc0", haze: "#abcfdf", distance: 128 },
+  day: { ...profiles.day, sky: "#0866c7", horizon: "#71c5ff", haze: "#9bdaff", distance: 128 },
   dusk: {
     sun: [-2, 7, -26], key: "#ffcfaa", power: 3.85,
     sky: "#758ac4", horizon: "#ffbdab", haze: "#eebeb4", distance: 96,
@@ -141,7 +141,7 @@ export function getLighting({ period, rain }: Weather, theme?: import("./gameLev
   return {
     ...base, sky: dark ? "#0b1020" : "#424f65", horizon: mist, haze: mist,
     key: dark ? "#92b7e8" : "#d9e4f8", power: base.power * 0.36,
-    fill: "#adc5e0", ambient: dark ? 0.78 : 1.18, distance: theme === "carrier" ? 86 : theme === "roof" ? 70 : 39,
+    fill: "#adc5e0", ambient: dark ? 0.78 : 1.18, distance: theme === "carrier" ? 86 : theme === "roof" ? 70 : theme === "coast" ? 69 : 39,
     environment: base.environment * 0.94, windows: Math.max(0.3, base.windows),
   };
 }

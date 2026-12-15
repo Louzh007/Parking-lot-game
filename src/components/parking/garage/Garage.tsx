@@ -74,7 +74,8 @@ function structure(level:GameLevel){
       }
     }
   }
-  for(const spot of expandParkingLayoutToSpots(level)){
+  const bays=expandParkingLayoutToSpots(level);
+  for(const spot of bays){
     const [x,,z]=spot.position, yaw=spot.rotation[1],c=Math.cos(yaw),s=Math.sin(yaw);
     const w=spot.spotWidth??level.spotWidth,d=spot.spotDepth!;
     box(x,-.015,z,w-.024,.029,d,0x248664,yaw);
@@ -82,22 +83,33 @@ function structure(level:GameLevel){
       box(x+c*dir*(w/2-.047)+s*(d/2-.075),.002,z-s*dir*(w/2-.047)+c*(d/2-.075),.11,.004,.14,white,yaw);
     }
     const target=level.targetSpots.includes(spot.id);
-    const open=level.silentEmptySpots?.includes(spot.id)||target;
-    // The empty B bays double as entry lanes. Leave them clear of wheel stops.
-    if(!open||target){
-      const end=d/2-.13;
-      box(x-s*end,.039,z-c*end,1.14,.078,.132,black,yaw);
-      for(const t of [-.45,0,.45])box(x-s*end+t*c,.052,z-c*end-t*s,.19,.06,.135,gold,yaw);
-    }
+    const end=d/2-.13;
+    box(x-s*end,.039,z-c*end,1.14,.078,.132,black,yaw);
+    for(const t of [-.45,0,.45])box(x-s*end+t*c,.052,z-c*end-t*s,.19,.06,.135,gold,yaw);
     high(x,2.65,z,.16,.066,.14,black);
-    high(x,2.6,z,.105,.045,.091,open?0x16ff67:0xff2a12,0,3.3);
+    high(x,2.6,z,.105,.045,.091,target?0x16ff67:0xff2a12,0,3.3);
   }
-  for(const z of [-2.2,2.2])high(0,2.71,z,16,.06,.06,metal);
+  // Follow the west aisle past the end of the B row, then reverse into A.
+  function arrow(x:number,z:number,yaw:number) {
+    const dx=Math.sin(yaw), dz=Math.cos(yaw);
+    box(x,.003,z,.135,.004,1.25,white,yaw);
+    for(const side of [-1,1]){
+      box(x+dx*.47+dz*side*.17,.003,z+dz*.47-dx*side*.17,
+        .114,.004,.56,white,yaw-side*.74);
+    }
+  }
+  arrow(-2.21,6.92,-Math.PI/2);
+  arrow(-2.33,.25,Math.PI/2);
+  for(const bay of bays){
+    if (bay.id==="A-1"||bay.id==="B-1") high(0,2.71,bay.position[2],16,.06,.06,metal);
+  }
   for(const x of [-9.6,9.6])high(x,2.71,0,.06,.06,14,metal);
   for(const s of [-1,1]){
-    for(let i=0;i<12;i++){
-      box(6.62*s,.025,-1.65+i*.3,.235,.05,.3,i%2?gold:black);
-      if(s<0)box(-1.65+i*.3,.025,-6.12,.3,.05,.235,i%2?black:gold);
+    // 减速带放在上下两排立柱的位置，沿车道横向布置。
+    for(const z of [-4.4,3.66]){
+      for(let i=0;i<7;i++){
+        box(6.35*s+(i-3)*.3,.025,z,.3,.05,.235,i%2?gold:black);
+      }
     }
     for(let i=-3;i<=3;i++)box(i*1.63,.002,5.72*s,.72,.003,.046,gold);
     // Painted safety zones around posts, clear of the A and B bay markings.
@@ -105,9 +117,7 @@ function structure(level:GameLevel){
       for(let i=-2;i<=2;i++)box(5*s,.003,z+i*.275,.92,.003,.063,gold,-.42);
       for(const x of [-.44,.44])box(5*s+x,.003,z,.041,.003,1.55,gold);
     }
-    const ax=s*6.64,az=s*3.56;
-    box(ax,.003,az,.135,.004,1.25,white);
-    for(const dx of [-1,1])box(ax+dx*.17,.003,az+s*.47,.114,.004,.56,white,-s*dx*.74);
+    arrow(s*6.64,3.56,s<0?Math.PI:0);
   }
   for(let i=-2;i<=2;i++){
     const z=i*4.9;

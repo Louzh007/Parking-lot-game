@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
-import { siteStripZ, hoistX } from "../../../config/roofLayout";
+import { siteStripZ, hoistLanes, type Hoists } from "../../../config/roofLayout";
 import { barrierMaterials } from "../concreteMaterials";
 import { getParkingPaintMaterial } from "../parkingAsphalt";
 import { SCENERY_LAYER } from "../sceneLayers";
@@ -110,7 +110,7 @@ function siteGeometry() {
       stripe(x-w/2+w*dz/1.2,z+i+dz/2,Math.hypot(w*dz/.6,dz),.045,-Math.atan2(.6,w));
     }
   }
-  hatch(hoistX,0,1.44,7.8);
+  for (const x of hoistLanes) hatch(x,0,1.44,7.8);
   for (const z of [5.67,9.43]) for (let i=-3;i<=3;i++) stripe(i*2,z,.89,.048);
   for(const [x,z] of [[-4.57,4.81],[4.6,-4.94],[-7,6.7],[6.1,6.65]]) {
     box(x,.006,z,.85,.012,.61,0x5a4841);
@@ -137,7 +137,7 @@ function lampBloom() {
   return new THREE.CanvasTexture(canvas);
 }
 
-export default function RoofSite({ clock }: { clock: { current: number } }) {
+export default function RoofSite({ hoists }: { hoists: React.RefObject<Hoists> }) {
   const far=useRef<THREE.Group>(null);
   const period=useDrivingEnvironment(s=>s.period);
   const glow={night:1,dusk:.78,dawn:.36,day:.025}[period];
@@ -158,7 +158,7 @@ export default function RoofSite({ clock }: { clock: { current: number } }) {
       <SkyCity />
       <CityHorizon />
     </group>
-    <TowerCrane clock={clock} />
+    <TowerCrane hoists={hoists} />
     <SiteProps />
     <mesh geometry={geometry.walls} castShadow receiveShadow>
       <meshLambertMaterial map={barrierMaterials().concrete.map} vertexColors />

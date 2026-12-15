@@ -1,5 +1,5 @@
-import { lazy, useLayoutEffect, useMemo, type RefObject } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { lazy, Suspense, useLayoutEffect, useMemo, type RefObject } from "react";
+import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
 import type { GameLevel } from "../../config/gameLevels";
@@ -28,6 +28,8 @@ const skyFragment = /* glsl */ `
   varying vec3 ray;
   uniform vec3 sun, zenith, horizon, tint, haze;
   uniform float rain, night, time;
+  uniform sampler2D cumulus;
+  uniform bool coastalDay;
 
   float hash(vec2 p) {
     vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
@@ -44,7 +46,8 @@ const skyFragment = /* glsl */ `
   void main() {
     vec3 d = normalize(ray);
     float h = max(0., d.y);
-    vec3 col = mix(zenith, horizon, exp(-4.6*h));
+    float falloff = coastalDay ? 13. : 4.6;
+    vec3 col = mix(zenith, horizon, exp(-falloff*h));
     float dist = length(d-sun);
     vec3 glow = tint * (1.-rain) * mix(1.,.18,night);
     col += glow * (1.8*exp(-12.*dist) + .35*exp(-3.*dist));
@@ -54,18 +57,30 @@ const skyFragment = /* glsl */ `
       float star = smoothstep(.994,1.,hash(floor(stars)));
       col += star * (1.-smoothstep(.02,.24,length(fract(stars)-.5))) * smoothstep(.05,.42,h);
     }
-    vec2 p = d.xz * vec2(2.1,3.5) / (h+.08) + vec2(time*.009,0.);
-    float f = 0.;
-    float weight = .52;
-    for(int octave=0; octave<5; octave++){
-      f += weight*noise(p);
-      p = mat2(1.64,1.24,-1.24,1.64)*p + 13.1;
-      weight *= .5;
+    if (coastalDay) {
+      // A prelit 360° strip, sampled at the same angle from every camera.
+      // The two cloud banks flank the open water in the parking cutscene.
+      col *= vec3(.57, 1.04, 1.55);
+      vec2 uv = vec2(.5 + atan(d.x, -d.z)/6.283185 - time*.000064,
+                     asin(h) * 3584./(6.283185 * 252.));
+      vec4 packedCloud = texture2D(cumulus, uv);
+      float cover = packedCloud.a * smoothstep(.0,.064,h) * (1.-smoothstep(.32,.41,h));
+      vec3 cloud = mix(vec3(.48,.73,1.14), vec3(2.75,2.81,2.98), packedCloud.r);
+      col = mix(col, cloud, cover);
+    } else {
+      vec2 p = d.xz * vec2(2.1,3.5) / (h+.08) + vec2(time*.009,0.);
+      float f = 0.;
+      float weight = .52;
+      for(int octave=0; octave<5; octave++){
+        f += weight*noise(p);
+        p = mat2(1.64,1.24,-1.24,1.64)*p + 13.1;
+        weight *= .5;
+      }
+      float cover = smoothstep(.46-rain*.23,.76,f)*smoothstep(0.,.12,h);
+      vec3 cloud = mix(horizon, tint, .48) * mix(1.18,.085,night);
+      cloud *= mix(1.,.55,rain) * (1.25-.65*f);
+      col = mix(col, cloud, cover);
     }
-    float cover = smoothstep(.46-rain*.23,.76,f)*smoothstep(0.,.12,h);
-    vec3 cloud = mix(horizon, tint, .48) * mix(1.18,.085,night);
-    cloud *= mix(1.,.55,rain) * (1.25-.65*f);
-    col = mix(col, cloud, cover);
     col = mix(haze, col, smoothstep(-.04,.065,d.y));
     gl_FragColor = vec4(col,1.);
     #include <tonemapping_fragment>
@@ -73,15 +88,24 @@ const skyFragment = /* glsl */ `
   }
 `;
 
-function Sky({ theme }: { theme: GameLevel["theme"] }) {
+function CoastSky() {
+  const clouds = useLoader(THREE.TextureLoader, "/image/coast/cumulus.webp");
+  useLayoutEffect(() => {
+    clouds.wrapS = THREE.RepeatWrapping;
+  }, [clouds]);
+  return <Sky theme="coast" clouds={clouds} />;
+}
+
+function Sky({ theme, clouds }: { theme: GameLevel["theme"]; clouds?: THREE.Texture }) {
   const { period, rain } = useDrivingEnvironment();
   // Three caches uniform references after linking. Update those objects in place.
   const uniforms = useMemo(() => ({
+    cumulus: { value: clouds ?? null }, coastalDay: { value: !!clouds },
     sun: { value: new THREE.Vector3() },
     zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
     tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() },
     rain: { value: 0 }, night: { value: 0 }, time: { value: 0 },
-  }), []);
+  }), [clouds]);
   useLayoutEffect(() => {
     const light = getLighting({ period, rain }, theme);
     uniforms.sun.value.set(...light.sun).normalize();
@@ -92,7 +116,9 @@ function Sky({ theme }: { theme: GameLevel["theme"] }) {
     uniforms.rain.value = Number(rain);
     uniforms.night.value = Number(period === "night");
   }, [uniforms, period, rain, theme]);
-  useFrame(({ clock }) => { uniforms.time.value = clock.elapsedTime; });
+  useFrame(({ clock }, delta) => {
+    uniforms.time.value = clouds ? uniforms.time.value + delta : clock.elapsedTime;
+  });
   return (
     <mesh layers-mask={1 << SCENERY_LAYER} frustumCulled={false} renderOrder={100}>
       <boxGeometry />
@@ -161,7 +187,9 @@ function Rain({ carRef }: { carRef: RefObject<THREE.Group | null> }) {
   );
 }
 
-export default function DrivingAtmosphere({ level, carRef, clock, celebrating }: {
+export default function DrivingAtmosphere({ level, carRef, clock, flight, hoists, celebrating }: {
+  flight: RefObject<import("../../config/drivingChallenges").DeckFlight>;
+  hoists: RefObject<import("../../config/roofLayout").Hoists>;
   clock: RefObject<number>;
   celebrating: boolean;
   level: GameLevel;
@@ -183,9 +211,11 @@ export default function DrivingAtmosphere({ level, carRef, clock, celebrating }:
   return (
     <>
       <fog attach="fog" args={[lighting.haze, weather.rain ? 8 : 14, lighting.distance]} />
-      {level.theme !== "garage" && <Sky theme={level.theme} />}
+      {level.theme === "coast" && weather.period === "day" && !weather.rain
+        ? <Suspense fallback={<Sky theme="coast" />}><CoastSky /></Suspense>
+        : level.theme !== "garage" && <Sky theme={level.theme} />}
       {level.theme === "iceland" ? <Iceland /> : level.theme === "garage" ? <Garage level={level} />
-        : level.theme === "carrier" ? <Carrier clock={clock} /> : level.theme === "roof" ? <RoofSite clock={clock} /> : level.theme === "coast" ? <CherryCoast celebrating={celebrating} /> : level.theme === "desert"
+        : level.theme === "carrier" ? <Carrier clock={clock} flight={flight} /> : level.theme === "roof" ? <RoofSite hoists={hoists} /> : level.theme === "coast" ? <CherryCoast celebrating={celebrating} /> : level.theme === "desert"
         ? <DesertRoad clock={clock} carRef={carRef} />
         : <ParkingDistrict district={level.districtLot} radius={(level.boundary?.size ?? 40) * .5} />}
       {weather.rain && level.theme !== "garage" && <Rain carRef={carRef} />}

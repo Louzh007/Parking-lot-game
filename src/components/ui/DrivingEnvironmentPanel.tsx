@@ -28,7 +28,10 @@ export interface LevelPicker {
 
 export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; levelPicker?: LevelPicker }) {
   const group = useId();
-  const indoor = levelPicker && GAME_LEVELS[levelPicker.levelIndex]?.theme === "garage";
+  const theme = levelPicker ? GAME_LEVELS[levelPicker.levelIndex]?.theme : undefined;
+  const indoor = theme === "garage";
+  const polarNight = theme === "iceland";
+  const noRain = theme === "desert";
   const { period, rain, setPeriod, setRain } = useDrivingEnvironment();
 
   return (
@@ -43,7 +46,9 @@ export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; level
           ))}
         </select>
       </label>}
-      {indoor ? <div className="game-settings-section">地下车库使用室内照明</div> : <>
+      {indoor ? <div className="game-settings-section">地下车库使用室内照明</div>
+        : polarNight ? <div className="game-settings-section">冰岛极夜：固定为极光夜晚</div>
+        : <>
       <div className="game-settings-section">
         <h2 id={group}><RiTimeLine size={17} aria-hidden="true" />时段</h2>
         <div className="game-periods" role="radiogroup" aria-labelledby={group}>
@@ -75,10 +80,10 @@ export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; level
           ))}
         </div>
       </div>
-      <button type="button" className="game-rain" role="switch" aria-checked={rain} onClick={() => setRain(!rain)}>
+      {!noRain && <button type="button" className="game-rain" role="switch" aria-checked={rain} onClick={() => setRain(!rain)}>
         <RiRainyLine size={17} aria-hidden="true" />降雨
         <span aria-hidden="true" />
-      </button>
+      </button>}
       </>}
       <AudioSettingsPanel embedded />
     </section>

@@ -19,15 +19,40 @@ function ease(t: number) {
   return u * u * (3 - 2*u);
 }
 
-// Keep the load, warning lights and collision check on the same simulation clock.
-// Lower, cross the entrance, lift clear, then return overhead.
-export function craneEvent(seconds: number) {
-  const t = seconds % 14;
+export const innerHoistX = -.45;
+export const hoistLanes = [hoistX, innerHoistX] as const;
+export const cranePeriod = 14;
+
+// Both trolleys use the same lift and traverse. The second reaches the
+// central aisle six seconds after the first crosses the entrance.
+function hoistPose(seconds: number, x: number) {
+  const t = seconds % cranePeriod;
   const lift = 1 - ease((t-.2)/2.55) + ease((t-5.25)/2.55);
   const bottom = .27 + 2.78 * lift;
   const z = -2.85 + 5.7 * (ease((t-1.2)/5.6) - ease((t-8)/5.75));
   const zone: [number, number, number, number] | null = bottom <= .83
-    ? [hoistX-loadHalfWidth, hoistX+loadHalfWidth, z-loadHalfDepth, z+loadHalfDepth] : null;
-  const warning = zone ? "吊物横穿入口，请停车等候" : t < 3 ? "吊物即将下降，留意黄线" : "";
+    ? [x-loadHalfWidth, x+loadHalfWidth, z-loadHalfDepth, z+loadHalfDepth] : null;
+  const warning = zone ? "吊物通过，请停车等候" : t < 3 ? "吊物即将下降，留意黄线" : "";
   return { warning, zone, z, bottom };
+}
+
+export const craneEvent = (seconds: number) => hoistPose(seconds, hoistX);
+export const innerCraneEvent = (seconds: number) => hoistPose(seconds + cranePeriod - 6, innerHoistX);
+
+export function createHoists() {
+  return [craneEvent, innerCraneEvent].map(sample => ({
+    sample, elapsed: 0, stopped: false, pose: sample(0),
+  }));
+}
+
+export type Hoists = ReturnType<typeof createHoists>;
+
+// The stopped load keeps its exact height and position. Its own clock resumes
+// only once the vehicle is clear, with no catch-up jump or change to its neighbour.
+export function advanceHoist(hoist: Hoists[number], dt: number,
+  overlaps: (zone: NonNullable<typeof hoist.pose.zone>) => boolean) {
+  if (hoist.stopped && hoist.pose.zone && overlaps(hoist.pose.zone)) return;
+  hoist.elapsed += dt;
+  hoist.pose = hoist.sample(hoist.elapsed);
+  hoist.stopped = !!hoist.pose.zone && overlaps(hoist.pose.zone);
 }

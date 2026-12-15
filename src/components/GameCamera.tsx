@@ -6,6 +6,7 @@ import { Euler, MathUtils, Object3D, PerspectiveCamera, Quaternion, Vector2, Vec
 
 export type DrivingCameraMode = "orbit" | "cockpit";
 
+import { BREACH_SECONDS, WHALE_X, WHALE_Z } from "../config/coastBreach";
 import { deckRoll } from "../config/drivingChallenges";
 
 interface GameCameraProps {
@@ -65,7 +66,7 @@ export function GameCamera({
   const orbitPosition = useRef(
     ice ? new Vector3(2.35, 6.45, 8.28)
     : indoor ? new Vector3(-2.65, 6.18, 7.16)
-    : carrier ? new Vector3(7.8, 7.35, 7.48)
+    : carrier ? new Vector3(1.45, 9.45, 9.6)
     : roof ? new Vector3(-7.5, 5.5, 6.35)
     : theme === "coast" ? new Vector3(4.95, 3.17, 7.66)
     : theme === "desert" ? new Vector3(2.2, 5.17, 8.28)
@@ -84,6 +85,7 @@ export function GameCamera({
 
   useLayoutEffect(() => {
     if (!(camera instanceof PerspectiveCamera)) return;
+    film.current = 0;
     camera.fov = cameraMode === "cockpit" ? 70 : ice ? 50 : indoor ? 48 : carrier ? 49 : roof ? 46 : 40;
     camera.near = cameraMode === "cockpit" ? 0.015 : originalProjection!.near;
     camera.updateProjectionMatrix();
@@ -172,10 +174,10 @@ export function GameCamera({
   useFrame((_, delta) => {
     if (celebrating && camera instanceof PerspectiveCamera) {
       film.current += delta;
-      const u = MathUtils.smootherstep(film.current, 0, 4.5);
-      camera.position.set(3.6 - u, 2.25 - .13*u, -4.8 - 3.1*u);
-      camera.lookAt(-1, 1, -24);
-      camera.fov = 34 - 6*u;
+      const u = MathUtils.smootherstep(film.current, 0, BREACH_SECONDS);
+      camera.position.set(3.6 - .75*u, 2.45 + .28*u, -5.1 - 2.3*u);
+      camera.lookAt(WHALE_X - 1.6 + 3*u, 1.14, WHALE_Z);
+      camera.fov = (29 - 6*u) * Math.max(1, 1.05/camera.aspect);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       return;

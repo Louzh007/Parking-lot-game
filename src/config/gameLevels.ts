@@ -1,3 +1,4 @@
+import { bayWidth, bayX, parkingZ } from "./carrierLayout";
 import { northernPerimeter } from "./northernLots";
 import { COAST_CHALLENGE } from "./coastChallenge";
 import type { BezierRoadConfig } from "./roads";
@@ -219,6 +220,8 @@ export interface GameLevel {
   /** 入场操作提示，以及指定车头方向的车位（玩家绕 Y 轴的角度）。 */
   challengeHint?: string;
   goalHeading?: number;
+  /** 需倒车越过车位入口，允许入位后前移微调。 */
+  reverseEntry?: boolean;
   /** 未指定主题的内置关卡和编辑器地图沿用城市环境。 */
   theme?: LevelTheme;
   /** 旧城区场景同时启用安全岛、分区标线和斜俯视镜头。 */
@@ -331,7 +334,7 @@ export const GAME_LEVELS: GameLevel[] = [
     theme: "desert",
     label: "荒漠公路",
     difficultyStars: 2,
-    challengeHint: "留意阵风，侧方停入 A-3",
+    challengeHint: "留意沙尘暴，侧方停入 A-3",
     winText: "抵达公路餐厅",
     winSubText: "刚好赶上最后一壶咖啡。",
     loseText: "再试一次",
@@ -357,6 +360,8 @@ export const GAME_LEVELS: GameLevel[] = [
         rotationY: -Math.PI / 2,
         along: "z",
       },
+      { kind: "yipai", idPrefix: "W", anchor: [-9.45, 0, -1.125], count: 4, rotationY: Math.PI / 2, spotWidth: 2.25 },
+      { kind: "yipai", idPrefix: "E", anchor: [9.45, 0, -1.125], count: 4, rotationY: -Math.PI / 2, spotWidth: 2.25 },
     ],
     propObstacles: [
       { kind: "xuegaotong", position: [3, 0, 2] },
@@ -368,49 +373,56 @@ export const GAME_LEVELS: GameLevel[] = [
     theme: "garage",
     label: "地下车库 B2",
     difficultyStars: 3,
-    challengeHint: "注意立柱，贴右墙停入 A-6",
+    challengeHint: "从左侧绕过立柱，沿窄通道倒车入库 A-6",
+    goalHeading: -Math.PI / 2,
+    reverseEntry: true,
     winText: "负二层到达",
     winSubText: "记住 A 区的车位，电梯就在前面。",
     loseText: "再试一次",
-    loseSubText: "借对面空位摆正车身，注意右侧墙角。",
+    loseSubText: "绕过左侧立柱，车头开过路口，再沿窄通道倒向 A-6。",
     timeLimitSec: 90,
     bgm: "/BGM/lixiang.mp3",
     wallet: 3000,
     penaltyPerHit: 1000,
     initialPos: [0, 0, 8],
-    initialRotY: 0,
+    initialRotY: Math.PI,
     spotWidth: 1.3,
     spotDepth: 3,
     targetSpots: ["A-6"],
-    silentEmptySpots: ["B-6", "B-5", "B-1", "W-2", "W-4", "W-5", "E-2", "E-3", "E-5"],
     emptySpotsCount: 1,
     walls: [
-      { position: [0, 0.5, -4.4], args: [8, 0.8, 0.8] },
-      { position: [4.32, 0.5, 0], args: [0.8, 0.8, 8.5] },
+      { position: [.08, 0.5, -4.63], args: [8.16, 0.8, 0.8] },
+      // 墙面在 x=4.2，与加宽后边线在 x=4.0 的 A-6 保持约 0.2 的间隙。
+      { position: [4.5, 0.5, 0], args: [.6, 0.8, 9.16] },
     ],
     parkingLayout: [
       {
         kind: "yipai",
         idPrefix: "A",
-        anchor: [0, 0, -2.2],
-        count: 6,
+        anchor: [-0.65, 0, -2.45],
+        count: 5,
         rotationY: 0,
+      },
+      // 目标位单独加宽一点，右侧墙贴着停车位；A-5 仍是占位车。
+      {
+        kind: "yige",
+        id: "A-6",
+        position: [3.3, 0, -2.45],
+        rotation: [0, 0, 0],
+        spotWidth: 1.4,
+        spotDepth: 3,
       },
       {
         kind: "yipai",
         idPrefix: "B",
-        anchor: [0, 0, 2.2],
+        // B-1 正对目标位，封住右侧捷径；两排标线间的倒车通道再收窄到约 1.6。
+        anchor: [0, 0, 2.15],
         count: 6,
         rotationY: Math.PI,
       },
-      ...northernPerimeter,
-    ],
-    propObstacles: [
-      {
-        kind: "lixiangbaimo",
-        position: [-2.65, 0, 2.6],
-        rotation: [0, -0.2, 0],
-      },
+      // 两侧车位向中央收拢，缩窄左右绕行通道；冰岛关卡继续使用共享的 northernPerimeter。
+      { kind: "yipai", idPrefix: "W", anchor: [-9, 0, 0], count: 6, rotationY: Math.PI / 2, spotWidth: 1.8, spotDepth: 3.2 },
+      { kind: "yipai", idPrefix: "E", anchor: [9, 0, 0], count: 6, rotationY: -Math.PI / 2, spotWidth: 1.8, spotDepth: 3.2 },
     ],
   },
   {
@@ -418,11 +430,13 @@ export const GAME_LEVELS: GameLevel[] = [
     theme: "roof",
     label: "云端工地",
     difficultyStars: 4,
-    challengeHint: "等吊物移开，从左侧进入 R-1",
+    challengeHint: "穿过入口，向左借位后倒入 R-1",
+    goalHeading: Math.PI,
+    reverseEntry: true,
     winText: "夜班收工",
     winSubText: "吊臂停了，城里的灯还亮着。",
     loseText: "再试一次",
-    loseSubText: "等入口放行，借右下角的空位调整方向。",
+    loseSubText: "等内场吊物通过，再向左打满，倒车回正进入 R-1。",
     timeLimitSec: 100,
     bgm: "/BGM/AE86.mp3",
     wallet: 3000,
@@ -434,39 +448,37 @@ export const GAME_LEVELS: GameLevel[] = [
     targetSpots: ["R-1"],
     emptySpotsCount: 1,
     boundary: { size: 22.8, height: 1.22, thickness: .18, panelWidth: 2.35 },
-    silentEmptySpots: ["BL-1", "BL-2", "R-2", "TL-3"],
     walls: [
-      { position: [0, 0.5, -4.2], args: [9, 1, 0.5] },
-      { position: [0, 0.5, 4.2], args: [9, 1, 0.5] },
-      { position: [4, 0.5, 0], args: [0.5, 1, 8] },
+      { position: [-.65, 0.5, -4.48], args: [10.3, 1, 0.5] },
+      { position: [-.65, 0.5, 4.48], args: [10.3, 1, 0.5] },
+      { position: [4.45, 0.5, 0], args: [0.5, 1, 8.46] },
     ],
     parkingLayout: [
       {
         kind: "yipai",
         idPrefix: "TL",
-        anchor: [-3.2, 0, -2.2],
+        anchor: [-3.75, 0, -2.48],
         count: 3,
         rotationY: 0,
       },
       {
         kind: "yipai",
         idPrefix: "BL",
-        anchor: [-3.2, 0, 2.2],
+        anchor: [-3.75, 0, 2.48],
         count: 3,
         rotationY: Math.PI,
       },
       {
         kind: "yipai",
         idPrefix: "R",
-        anchor: [1.9, 0, 0],
+        anchor: [2.38, 0, 0],
         count: 6,
         rotationY: -Math.PI / 2,
         along: "x",
       },
     ],
     propObstacles: [
-      { kind: "xuegaotong", position: [3.57, 0, 3.66] },
-      { kind: "dianpingche", position: [0, 0, -3], rotation: [0, -1, 0] },
+      { kind: "xuegaotong", position: [4.01, 0, 3.95] },
     ],
   },
   {
@@ -474,7 +486,7 @@ export const GAME_LEVELS: GameLevel[] = [
     theme: "iceland",
     label: "冰岛极光",
     difficultyStars: 4,
-    challengeHint: "冰面提前收油，三个绿框任选一个",
+    challengeHint: "冰面提前收油，两个绿框任选一个",
     winText: "极光之夜",
     winSubText: "车停好了，去木屋里暖暖手吧。",
     loseText: "再试一次",
@@ -488,9 +500,9 @@ export const GAME_LEVELS: GameLevel[] = [
     spotWidth: 1.3,
     spotDepth: 3,
     enableSpaceJump: true,
-    targetSpots: ["A-4", "A-5", "A-6"],
+    targetSpots: ["A-4", "A-5"],
     silentEmptySpots: ["B-1", "B-2", "W-2", "W-4", "W-5", "E-2", "E-3", "E-5"],
-    emptySpotsCount: 3,
+    emptySpotsCount: 2,
     walls: [
       { position: [0, 0.5, -4.1], args: [7.5, 0.3, 0.3] },
       { position: [4.2, 0.5, 0], args: [0.3, 0.3, 8.5] },
@@ -527,35 +539,27 @@ export const GAME_LEVELS: GameLevel[] = [
     theme: "carrier",
     label: "远洋甲板",
     difficultyStars: 4,
-    challengeHint: "穿过跑道后右转，侧方停入 B-4",
+    challengeHint: "驶入跑道，右转向前方行驶",
+    goalHeading: Math.PI/2,
+    reverseEntry: true,
     winText: "七关通关",
     winSubText: "从旧城区一路开到海上，最后一个车位也拿下了。",
     loseText: "再试一次",
-    loseSubText: "绿灯再穿过跑道，右转进窄道，借 B-3 调整车身。",
+    loseSubText: "预警时把整车移出黄线，战机通过后倒入左侧 B-3。",
     timeLimitSec: 100,
     bgm: "/BGM/TokyoDrift.mp3",
     wallet: 3000,
     penaltyPerHit: 2000,
-    // 右舷等候区朝左，穿过跑道后右转。两排车位与跑道平行，互不重叠。
-    initialPos: [8.25, 0, -10.45],
+    initialPos: [6.1, 0, 18],
     initialRotY: Math.PI,
-    spotWidth: 1.2,
-    spotDepth: 3.4,
-    targetSpots: ["B-4"],
-    silentEmptySpots: ["B-3", "B-2"],
+    spotWidth: bayWidth,
+    spotDepth: 2.98,
+    targetSpots: ["B-3"],
     emptySpotsCount: 1,
-    walls: [
-      { position: [-6.15, .1, -21.5], args: [.6, .2, 13.5] },
-      { position: [-.35, .1, -21.5], args: [1, .2, 13.5] },
-      { position: [-3.15, .5, -28.58], args: [5.5, 1, .5] },
-    ],
+    walls: [],
     parkingLayout: [
-      { kind: "yipai", idPrefix: "A", anchor: [-1.55, 0, -21.5], count: 4, rotationY: Math.PI, along: "z" },
-      { kind: "yipai", idPrefix: "B", anchor: [-4.75, 0, -21.5], count: 4, rotationY: Math.PI, along: "z" },
-    ],
-    propObstacles: [
-      { kind: "dianpingche", position: [-3.15, 0, -27.5], rotation: [0, -Math.PI / 2, 0] },
-      { kind: "lixiangbaimo", position: [-4.62, 0, -19.8], rotation: [0, Math.PI / 2 + .15, 0] },
+      { kind: "yipai", idPrefix: "A", anchor: [bayX, 0, parkingZ], count: 5, rotationY: Math.PI, along: "z" },
+      { kind: "yipai", idPrefix: "B", anchor: [-bayX, 0, parkingZ], count: 5, rotationY: Math.PI, along: "z" },
     ],
   },
 ];
