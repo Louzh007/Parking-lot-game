@@ -6,21 +6,27 @@ import { Euler, MathUtils, Object3D, PerspectiveCamera, Quaternion, Vector2, Vec
 
 export type DrivingCameraMode = "orbit" | "cockpit";
 
+import { deckRoll } from "../config/drivingChallenges";
+
 interface GameCameraProps {
+  clock?: React.RefObject<number>;
+  celebrating?: boolean;
   carRBRef: React.RefObject<RapierRigidBody | null>;
   carVisualRef?: React.RefObject<Object3D | null>;
   initialPos?: [number, number, number];
   initialRotY?: number;
   currentModel?: string;
+  districtLot?: boolean;
+  theme?: import("../config/gameLevels").LevelTheme;
   cameraMode?: DrivingCameraMode;
 }
 
 // +X faces the bonnet, -Z is the driver's side. Tune each cabin separately:
 // the sedans use a lower seating position than the taller YU7 cabin.
 const DRIVER_EYES: Record<string, [number, number, number]> = {
-  "xiaomi su7-action3": [0.14, 0.57, -0.22],
-  su7U2: [0.14, 0.59, -0.23],
-  "xiaomi-yu7": [0.05, 0.60, -0.22],
+  "xiaomi su7-action3": [0.105, 0.57, -0.2144],
+  su7U2: [0.105, 0.59, -0.2263],
+  "xiaomi-yu7": [0.02, 0.60, -0.1871],
 };
 const DEFAULT_POSITION: [number, number, number] = [0, 0, 0];
 const MAX_YAW = MathUtils.degToRad(85);
@@ -31,13 +37,16 @@ const REST_PITCH = MathUtils.degToRad(-6);
 const CAMERA_PROJECTIONS = new WeakMap<PerspectiveCamera, { fov: number; near: number }>();
 
 export function GameCamera({
-  carRBRef,
+  clock, celebrating, carRBRef,
   carVisualRef,
   initialPos = DEFAULT_POSITION,
   initialRotY = 0,
   currentModel = "xiaomi su7-action3",
+  districtLot = false,
+  theme,
   cameraMode = "orbit",
 }: GameCameraProps) {
+  const film = useRef(0);
   const controls = useRef<CameraControlsImpl>(null);
   const { camera, gl } = useThree();
   const originalProjection = useMemo(() => {
@@ -49,8 +58,20 @@ export function GameCamera({
     }
     return baseline;
   }, [camera]);
-  const orbitPosition = useRef(new Vector3(0, 3, 6));
-  const orbitTarget = useRef(new Vector3());
+  const roof = theme === "roof";
+  const carrier = theme === "carrier";
+  const ice = theme === "iceland", indoor = theme === "garage";
+  const wide = ice || indoor || carrier || roof || districtLot || theme === "desert" || theme === "coast";
+  const orbitPosition = useRef(
+    ice ? new Vector3(2.35, 6.45, 8.28)
+    : indoor ? new Vector3(-2.65, 6.18, 7.16)
+    : carrier ? new Vector3(7.8, 7.35, 7.48)
+    : roof ? new Vector3(-7.5, 5.5, 6.35)
+    : theme === "coast" ? new Vector3(4.95, 3.17, 7.66)
+    : theme === "desert" ? new Vector3(2.2, 5.17, 8.28)
+    : districtLot ? new Vector3(5.48, 5.50, 6.35) : new Vector3(3.2, 2.45, 5.25)
+  );
+  const orbitTarget = useRef(new Vector3(0, ice ? 1.87 : indoor ? 1.29 : carrier ? 1.86 : roof ? 1.62 : wide ? 1.15 : 0, 0));
   const previousMode = useRef<DrivingCameraMode | null>(null);
   const carPosition = useRef(new Vector3());
   const carRotation = useRef(new Quaternion());
@@ -63,10 +84,10 @@ export function GameCamera({
 
   useLayoutEffect(() => {
     if (!(camera instanceof PerspectiveCamera)) return;
-    camera.fov = cameraMode === "cockpit" ? 70 : 40;
+    camera.fov = cameraMode === "cockpit" ? 70 : ice ? 50 : indoor ? 48 : carrier ? 49 : roof ? 46 : 40;
     camera.near = cameraMode === "cockpit" ? 0.015 : originalProjection!.near;
     camera.updateProjectionMatrix();
-  }, [camera, cameraMode, originalProjection]);
+  }, [camera, cameraMode, originalProjection, roof, carrier, ice, indoor, celebrating]);
 
   useLayoutEffect(() => () => {
     if (!(camera instanceof PerspectiveCamera) || !originalProjection) return;
@@ -149,6 +170,16 @@ export function GameCamera({
   // Drei updates orbit controls at priority -1, including when input is disabled.
   // Apply the cockpit pose afterwards so the driver's view always wins.
   useFrame((_, delta) => {
+    if (celebrating && camera instanceof PerspectiveCamera) {
+      film.current += delta;
+      const u = MathUtils.smootherstep(film.current, 0, 4.5);
+      camera.position.set(3.6 - u, 2.25 - .13*u, -4.8 - 3.1*u);
+      camera.lookAt(-1, 1, -24);
+      camera.fov = 34 - 6*u;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      return;
+    }
     const body = carRBRef.current;
     const visual = carVisualRef?.current;
     if (visual) {
@@ -169,8 +200,19 @@ export function GameCamera({
       const controller = controls.current;
       if (controller && (body || visual)) {
         // 取消过渡动画并在当帧立即 update(0)，消除相机落后车辆 1 帧导致的跟车顿挫
-        void controller.moveTo(carPosition.current.x, carPosition.current.y, carPosition.current.z, false);
+        const lift = ice ? Math.min(1.87, controller.distance * .19)
+          : indoor ? Math.min(1.29, controller.distance * .13)
+          : carrier ? Math.min(1.86, controller.distance * .18)
+          : roof ? Math.min(1.62, controller.distance * .16)
+          : theme === "coast" ? Math.min(1.52, controller.distance * .144)
+          : wide ? Math.min(1.22, controller.distance * .122) : 0;
+        void controller.moveTo(carPosition.current.x, carPosition.current.y + lift, carPosition.current.z, false);
         controller.update(0);
+        if (carrier && clock) {
+          camera.lookAt(carPosition.current.x, carPosition.current.y + lift, carPosition.current.z);
+          camera.rotateZ(-deckRoll(clock.current) * camera.matrixWorld.elements[10]);
+          camera.updateMatrixWorld();
+        }
       }
       return;
     }
@@ -186,7 +228,7 @@ export function GameCamera({
     camera.updateMatrixWorld();
   });
 
-  return <CameraControls ref={controls} makeDefault enabled={cameraMode === "orbit"}
+  return <CameraControls ref={controls} makeDefault enabled={!celebrating && cameraMode === "orbit"}
     minPolarAngle={MathUtils.degToRad(10)} maxPolarAngle={MathUtils.degToRad(85)}
-    maxDistance={7} minDistance={2} />;
+    maxDistance={carrier ? 28 : indoor ? 11.5 : wide ? 13 : 7} minDistance={2} />;
 }

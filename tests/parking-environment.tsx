@@ -12,6 +12,30 @@ import ParkingStreetlamp from "../src/components/parking/ParkingStreetlamp";
 import { Lights } from "../src/components/Lights";
 import { GAME_LEVELS, type GameLevel } from "../src/config/gameLevels";
 
+// 独立测试保留原来的双排车场，便于对比车棚下和露天车位。
+const CARPORT_TEST_LEVEL: GameLevel = {
+  ...GAME_LEVELS[0],
+  districtLot: false,
+  facilities: [],
+  silentEmptySpots: [],
+  initialPos: [0, 0, 10],
+  initialRotY: Math.PI,
+  spotWidth: 1.8,
+  targetSpots: ["A-2", "B-3"],
+  emptySpotsCount: 2,
+  boundary: { size: 40 },
+  carports: [{ position: [0, 0, -3.7], width: 7.2, depth: 3.4, height: 2.25 }],
+  walls: [
+    { position: [0, .5, -6], args: [8, 1, .2] },
+    { position: [0, .5, 6], args: [8, 1, .2] },
+  ],
+  parkingLayout: [
+    { kind: "yipai", idPrefix: "A", anchor: [0, 0, -3.7], count: 4, rotationY: 0 },
+    { kind: "yipai", idPrefix: "B", anchor: [0, 0, 3.7], count: 4, rotationY: Math.PI },
+  ],
+  propObstacles: [{ kind: "dianpingche", position: [-2.2, 0, 0], rotation: [0, .4, 0] }],
+};
+
 type Position = [number, number, number];
 type View = "all" | "fence" | "entrance" | "carport" | "materials" | "parkedCars" | "streetlamp";
 type Drive = "idle" | "fence" | "entrance";
@@ -108,8 +132,8 @@ export function ParkingEnvironmentPreview() {
   const [collisions, setCollisions] = useState(0);
   const [status, setStatus] = useState("加载真实关卡和车辆…");
   const level = useMemo<GameLevel>(() => ({
-    ...GAME_LEVELS[0],
-    boundary: { ...GAME_LEVELS[0].boundary, size: 40 },
+    ...CARPORT_TEST_LEVEL,
+    boundary: { ...CARPORT_TEST_LEVEL.boundary, size: 40 },
     // 场内独立摆放入口；外围保持闭合，通行测试不会驶出场地。
     facilities: [
       { kind: "entrance", position: [0, 0, 12], width: 1.8, flipZ },
@@ -117,7 +141,7 @@ export function ParkingEnvironmentPreview() {
       { kind: "barrier", position: [-2, 0, 15.2], rotationY: -0.25, width: 1.5 },
     ],
     propObstacles: [
-      ...(GAME_LEVELS[0].propObstacles ?? []),
+      ...(CARPORT_TEST_LEVEL.propObstacles ?? []),
       { kind: "xuegaotong", position: [-2.8, 0, 14.6] },
       { kind: "xuegaotong", position: [-1.05, 0, 15.5], rotation: [0, 0.5, 0] },
       { kind: "lixiangbaimo", position: [0, 0, 0], rotation: [0, Math.PI / 8, 0] },

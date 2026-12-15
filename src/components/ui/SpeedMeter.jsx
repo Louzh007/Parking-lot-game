@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { runtimeVehicleState } from "../state";
 
 const SpeedMeter = ({
-  wheelSpeed: propWheelSpeed,
+  wheelSpeed: propWheelSpeed = undefined,
   wheelSpeedRef,
   maxWheelSpeed = 0.79,
   maxDisplaySpeed = 120,

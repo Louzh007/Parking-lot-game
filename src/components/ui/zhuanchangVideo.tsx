@@ -41,6 +41,7 @@ export const ZhuanchangVideo = ({ currentModel }: ZhuanchangVideoProps) => {
         className="fullscreen-video"
         src={source}
         preload="metadata"
+        muted
         playsInline
         onEnded={() => setIsShow(false)}
         onError={() => setIsShow(false)}

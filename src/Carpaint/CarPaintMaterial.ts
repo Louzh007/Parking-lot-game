@@ -83,6 +83,8 @@ const FRAGMENT_SHADER = /* glsl */ `
 `;
 
 export class CarPaintMaterial extends CSM<typeof THREE.MeshPhysicalMaterial> {
+  declare normalMap: THREE.MeshPhysicalMaterial["normalMap"];
+
   constructor(
     baseMaterial?: THREE.Material,
     options: CarPaintMaterialOptions = {},

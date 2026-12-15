@@ -131,7 +131,10 @@ function LogoFireCanvas({
 
     const measure = () => {
       const box = container.getBoundingClientRect();
-      if (box.width < 10 || box.height < 10) return;
+      if (box.width < 10 || box.height < 10) {
+        width = 0;
+        return;
+      }
 
       width = Math.ceil(box.width + CANVAS_PAD_X * 2);
       height = Math.ceil(box.height + CANVAS_PAD_TOP + CANVAS_PAD_BOTTOM);
@@ -193,7 +196,7 @@ function LogoFireCanvas({
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
-      if (document.hidden || now - lastDrawAt < FRAME_INTERVAL_MS) return;
+      if (!width || document.hidden || now - lastDrawAt < FRAME_INTERVAL_MS) return;
       lastDrawAt = now;
 
       ctx.clearRect(0, 0, width, height);
@@ -258,7 +261,6 @@ export default function Logo({ style, isGameMode = false }: LogoProps) {
         left: 36,
         top: 26,
         zIndex: 999,
-        display: "flex",
         alignItems: "center",
         gap: 24,
         pointerEvents: "none",

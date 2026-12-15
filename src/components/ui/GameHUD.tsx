@@ -13,6 +13,9 @@ function formatMmSs(totalSec: number) {
 }
 
 interface GameHUDProps {
+  districtView?: boolean;
+  toggleHud?: () => void;
+  penalty?: number;
   wallet: number;
   maxWallet: number;
   collisionCount: number;
@@ -832,7 +835,29 @@ function GameCountdown({
 // =================================================================
 // --- 主组件：GameHUD ---
 // =================================================================
+function DistrictStatus({ collisionCount, targetSpotId, maxWallet, penalty, currentLevel, toggleHud }: Pick<GameHUDProps,
+  "collisionCount" | "targetSpotId" | "maxWallet" | "penalty" | "currentLevel" | "toggleHud">) {
+  const time = useGameTimerStore(s => s.remainingTime);
+  return (
+    <>
+      <div className="district-title"><strong>炼狱停车场</strong><span>停入目标车位 {targetSpotId}</span></div>
+      <div className="district-status">
+        <span role="timer" className={time <= 10 ? "is-urgent" : ""}>剩余 {formatMmSs(time)}</span>
+        <span>碰撞 {collisionCount}{penalty ? ` / ${Math.ceil(maxWallet / penalty)}` : ""}</span>
+        <span>关卡 {String(currentLevel).padStart(2, "0")}</span>
+        <button type="button" aria-label="展开工具栏" title="展开工具栏（H）" onClick={toggleHud}>
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="M1 3h16M1 9h16M1 15h16" />
+          </svg>
+        </button>
+      </div>
+      <button className="district-hide" type="button" onClick={toggleHud} title="收起工具栏（H）">精简界面 H</button>
+    </>
+  );
+}
+
 export const GameHUD: React.FC<GameHUDProps> = ({
+  districtView, toggleHud, penalty, maxWallet,
   wallet,
   collisionCount,
   difficultyStars,
@@ -862,6 +887,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     <>
       {!gameResult && (
         <>
+          {districtView && <DistrictStatus {...{ collisionCount, targetSpotId, maxWallet, penalty, currentLevel, toggleHud }} />}
           <GameCountdown
             currentLevel={currentLevel}
             remainingTimeProp={remainingTimeProp}
@@ -872,16 +898,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <span>难度</span>
               <span className="game-hud-stars" aria-label={`${difficultyStars} 星难度`}>
                 {[1, 2, 3, 4].map((star) => (
-                  <img key={star} src={star <= difficultyStars ? "./image/star-s-fill_light.png" : "./image/star-s-fill_normal.png"} alt="" />
+                  <img key={star} src={`${BASE_IMG}${star <= difficultyStars ? "hud-star-filled.svg" : "hud-star-outline.svg"}`} alt="" />
                 ))}
               </span>
             </div>
             <div className="game-hud-stat">
-              <span className="game-hud-stat-label"><img src="./image/wallet_icon.png" alt="" />钱包</span>
+              <span className="game-hud-stat-label"><img src={`${BASE_IMG}hud-wallet.svg`} alt="" />钱包</span>
               <strong>¥ {wallet}</strong>
             </div>
             <div className="game-hud-stat">
-              <span className="game-hud-stat-label"><img src="./image/Collision_icon.png" alt="" />碰撞</span>
+              <span className="game-hud-stat-label"><img src={`${BASE_IMG}hud-collision.svg`} alt="" />碰撞</span>
               <strong className={collisionCount > 0 ? "game-hud-collision-warning" : undefined}>{collisionCount}</strong>
             </div>
           </div>

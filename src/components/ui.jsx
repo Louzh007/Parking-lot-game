@@ -1,6 +1,4 @@
-import { useState } from "react";
-// import { FaShuffle } from "react-icons/fa6";
-import { FaVolumeHigh, FaVolumeXmark } from "react-icons/fa6";
+import { AudioMixer } from "./ui/AudioMixer";
 import { CAMERAS, useApp } from "./state";
 
 import { VehiclePaintPicker } from "./ui/VehiclePaintPicker";
@@ -8,13 +6,10 @@ import { VehiclePaintPicker } from "./ui/VehiclePaintPicker";
 export function UI({
   currentModel = "xiaomi su7-action3",
   showCameraControls = true,
-  musicMuted = false,
-  onToggleMusicMuted,
   isGameMode = false,
 }) {
   const currentCamera = useApp((state) => state.currentCamera);
 
-  const [interfaceVisible, setInterfaceVisible] = useState(true);
   // 从全局状态获取提示框信息
   const { tip } = useApp();
 
@@ -53,8 +48,6 @@ export function UI({
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            opacity: interfaceVisible ? 1 : 0,
-            transition: "opacity 0.3s ease-in-out",
           }}
         >
           <div
@@ -90,9 +83,9 @@ export function UI({
                       "background 0.3s, color 0.3s, box-shadow 0.3s, border-color 0.3s",
                   }}
                   onClick={() =>
-                    useApp.setState((state) => ({
+                    useApp.setState({
                       currentCamera: i,
-                    }))
+                    })
                   }
                 >
                   {text}
@@ -119,90 +112,10 @@ export function UI({
       </div>
 
       {!isGameMode && (
-      <footer
-        style={{
-          position: "absolute",
-          bottom: "3.2rem",
-          left: "50%",
-          transform: "translateX(-50%)",
-          width: "100%",
-          display: "flex",
-          flexDirection: "row",
-          maxWidth: "700px",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: "2rem", // 元素间距
-          padding: "1rem 1rem",
-          boxSizing: "border-box",
-          color: "#fff",
-          zIndex: 1000,
-          pointerEvents: "none",
-        }}
-      >
-        {/* <h3
-          style={{
-            fontFamily: '"Bricolage Grotesque", sans-serif',
-            color: "#fff",
-            fontWeight: "800",
-            textAlign: "right",
-            margin: 4,
-            // marginRight: "2rem",
-            opacity: interfaceVisible ? 1 : 0,
-            transition: "opacity 0.3s ease-in-out",
-          }}
-        >
-          车漆选择
-        </h3> */}
-        <div
-          style={{
-            // width: "100%",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "flex-start",
-            gap: "0.8rem",
-            opacity: interfaceVisible ? 1 : 0,
-            transition: "opacity 0.3s ease-in-out",
-          }}
-        >
+        <footer className="showroom-finish-controls">
           <VehiclePaintPicker currentModel={currentModel} />
-
-          <button
-            type="button"
-            aria-label={musicMuted ? "开启音乐" : "静音音乐"}
-            title={musicMuted ? "开启音乐" : "静音音乐"}
-            style={{
-              width: "2rem",
-              height: "2rem",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: "50%",
-              border: musicMuted
-                ? "1px solid rgba(255, 255, 255, 0.35)"
-                : "1px solid rgba(255, 255, 255, 0.75)",
-              background: musicMuted
-                ? "rgba(24, 24, 24, 0.68)"
-                : "linear-gradient(180deg, rgba(255,255,255,0.22), rgba(255,255,255,0.08))",
-              color: "#fff",
-              cursor: "pointer",
-              pointerEvents: "all",
-              boxShadow: musicMuted
-                ? "none"
-                : "0 0 12px rgba(90, 210, 255, 0.28)",
-              transition:
-                "background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease",
-            }}
-            onClick={onToggleMusicMuted}
-          >
-            {musicMuted ? (
-              <FaVolumeXmark size="1rem" />
-            ) : (
-              <FaVolumeHigh size="1rem" />
-            )}
-          </button>
-
-        </div>
-      </footer>
+          <AudioMixer />
+        </footer>
       )}
     </>
   );

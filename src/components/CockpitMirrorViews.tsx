@@ -1,3 +1,4 @@
+import { SCENERY_LAYER } from "./parking/sceneLayers";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
@@ -40,10 +41,12 @@ export function CockpitMirrorViews({ carVisualRef, halfWidth, viewports }: Cockp
     // Match the horizontal reversal of an optical mirror.
     target.texture.repeat.x = -1;
     target.texture.offset.x = 1;
+    const camera = new PerspectiveCamera(44, MIRROR_WIDTH / MIRROR_HEIGHT, 0.04, 60);
+    camera.layers.enable(SCENERY_LAYER);
     return {
       side,
       target,
-      camera: new PerspectiveCamera(44, MIRROR_WIDTH / MIRROR_HEIGHT, 0.04, 60),
+      camera,
       viewport: new Vector4(),
     };
   }), []);

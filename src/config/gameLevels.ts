@@ -1,3 +1,5 @@
+import { northernPerimeter } from "./northernLots";
+import { COAST_CHALLENGE } from "./coastChallenge";
 import type { BezierRoadConfig } from "./roads";
 
 // src/config/gameLevels.ts
@@ -207,7 +209,20 @@ export function expandParkingLayoutToSpots(level: GameLevel): ParkingSpotDef[] {
   return out;
 }
 
+export type LevelTheme = "city" | "desert" | "coast" | "roof" | "carrier" | "iceland" | "garage";
+
+export function isScenicLot(level: GameLevel) {
+  return Boolean(level.districtLot || level.theme === "desert" || level.theme === "coast" || level.theme === "roof" || level.theme === "carrier" || level.theme === "iceland" || level.theme === "garage");
+}
+
 export interface GameLevel {
+  /** 入场操作提示，以及指定车头方向的车位（玩家绕 Y 轴的角度）。 */
+  challengeHint?: string;
+  goalHeading?: number;
+  /** 未指定主题的内置关卡和编辑器地图沿用城市环境。 */
+  theme?: LevelTheme;
+  /** 旧城区场景同时启用安全岛、分区标线和斜俯视镜头。 */
+  districtLot?: boolean;
   /** 贝塞尔道路及两侧固定路沿；道路首尾开放，局部控制点随道路旋转。 */
   roads?: BezierRoadConfig[];
   id: number;
@@ -268,16 +283,16 @@ export interface GameLevel {
 }
 
 // =============================================================================
-// 下面 GAME_LEVELS 里是三关的具体数据；改坐标前建议先备份一行。
+// 下面 GAME_LEVELS 里是各关的具体数据；改坐标前建议先备份一行。
 // =============================================================================
 
 export const GAME_LEVELS: GameLevel[] = [
   // ---------------------------------------------------------------------------
-  // 第 1 关：简单 —— 上下各一排（yipai），中间是过道；墙在两侧挡一下
+  // 第 1 关：旧城区地面停车场，绿色 B-1 为唯一目标
   // ---------------------------------------------------------------------------
   {
     id: 1,
-    label: "简单 (EASY)",
+    label: "旧城区",
     difficultyStars: 1,
     winText: "AUV 我就知道你可以的",
     loseText: "你会玩个刁",
@@ -287,66 +302,51 @@ export const GAME_LEVELS: GameLevel[] = [
     bgm: "/BGM/TokyoDrift.mp3",
     wallet: 5000,
     penaltyPerHit: 1000,
-    initialPos: [0, 0, 10], // 在中间准备倒车
-    initialRotY: Math.PI, // 面向 Z 轴负方向
+    districtLot: true,
+    initialPos: [-2.3, 0, 2.66],
+    initialRotY: Math.PI / 2,
     spotWidth: 1.8,
-    targetSpots: ["A-2", "B-3"], // 在 A-2 / B-3 里随机出空位（共 emptySpotsCount 个）
-    emptySpotsCount: 2,
-    boundary: { size: 40 },
-    // 首关先覆盖 A 排；B 排露天，方便对比场景与练习不同停车视角。
-    carports: [{ position: [0, 0, -3.7], width: 7.2, depth: 3.4, height: 2.25 }],
-    walls: [
-      { position: [0, 0.5, -6], args: [8, 1, 0.2] },
-      { position: [0, 0.5, 6], args: [8, 1, 0.2] },
-    ],
+    targetSpots: ["B-1"],
+    emptySpotsCount: 1,
+    silentEmptySpots: ["A-2", "A-4", "A-5", "A-7", "B-2", "B-4", "C-3", "D-2", "E-1", "E-3", "F-1", "F-4"],
+    boundary: { size: 22.8, height: 1.12 },
+    walls: [],
     parkingLayout: [
-      // 上侧一排 4 个，车头默认朝 -Z
-      {
-        kind: "yipai",
-        idPrefix: "A",
-        anchor: [0, 0, -3.7],
-        count: 4,
-        rotationY: 0,
-      },
-      // 下侧一排 4 个，车头朝 +Z（旋转 π）
-      {
-        kind: "yipai",
-        idPrefix: "B",
-        anchor: [0, 0, 3.7],
-        count: 4,
-        rotationY: Math.PI,
-      },
+      { kind: "yipai", idPrefix: "A", anchor: [0, 0, -9.45], count: 8, rotationY: 0 },
+      { kind: "yipai", idPrefix: "B", anchor: [2, 0, 2.24], count: 4, rotationY: 0 },
+      { kind: "yipai", idPrefix: "C", anchor: [0, 0, -2.24], count: 6, rotationY: Math.PI },
+      { kind: "yipai", idPrefix: "D", anchor: [-9.45, 0, 3.9], count: 4, rotationY: Math.PI/2 },
+      { kind: "yipai", idPrefix: "E", anchor: [9.45, 0, -1], count: 5, rotationY: -Math.PI/2 },
+      { kind: "yipai", idPrefix: "F", anchor: [0, 0, 9.45], count: 6, rotationY: Math.PI },
     ],
-    // 示例：xuegaotong（程序化）、dianpingche、lixiangbaimo
-    propObstacles: [
-      // { kind: "xuegaotong", position: [2.2, 0, 0] },
-      { kind: "dianpingche", position: [-2.2, 0, 0], rotation: [0, 0.4, 0] },
-      // { kind: "lixiangbaimo", position: [0, 0, 0] },
+    facilities: [
+      { kind: "fence", position: [-3.5, .1, 0], width: 4.3, height: 1.15 },
+      { kind: "fence", position: [.64, .1, 0], width: 2.65, height: 1.15 },
+      { kind: "fence", position: [4.55, .1, 0], width: 2.95, height: 1.15 },
     ],
   },
-
-  // ---------------------------------------------------------------------------
-  // 第 2 关：中等 —— 侧方停车
-  // ---------------------------------------------------------------------------
+  COAST_CHALLENGE,
   {
-    id: 2,
-    label: "中等 (MEDIUM)",
+    id: 3,
+    theme: "desert",
+    label: "荒漠公路",
     difficultyStars: 2,
-    winText: "就这样吧，算你过了",
-    loseText: "不是，这都倒不进去吗",
-    winSubText: "TM 第一次出险就给了侧方停车",
-    loseSubText: "小胡，明年保费给他涨个5000",
+    challengeHint: "留意阵风，侧方停入 A-3",
+    winText: "抵达公路餐厅",
+    winSubText: "刚好赶上最后一壶咖啡。",
+    loseText: "再试一次",
+    loseSubText: "绕过锥桶，等沙尘散去再修正车尾。",
     timeLimitSec: 100,
     bgm: "/BGM/huantaipingyang.mp3",
     wallet: 3000,
     penaltyPerHit: 1000,
-    initialPos: [0, 0, 8], // 偏一点出生，方便进车位
-    initialRotY: 2 * Math.PI, // 和 Math.PI 同向，数值上写成 2π
+    initialPos: [0, 0, 8],
+    initialRotY: 0,
     spotWidth: 1.3,
     spotDepth: 3.2,
-    targetSpots: ["A-3"], // 中等模式常只空一个，这里指定优先 A-6
+    targetSpots: ["A-3"],
     emptySpotsCount: 1,
-    boundary: { size: 40 },
+    boundary: { size: 22.8, height: .56, thickness: .16 },
     walls: [{ position: [0, 0, -1], args: [13, 1, 0.4] }],
     parkingLayout: [
       {
@@ -361,32 +361,29 @@ export const GAME_LEVELS: GameLevel[] = [
     propObstacles: [
       { kind: "xuegaotong", position: [3, 0, 2] },
       { kind: "xuegaotong", position: [-4, 0, 2] },
-      // { kind: "dianpingche", position: [-2.2, 0, 5], rotation: [0, 0.4, 0] },
-      // { kind: "lixiangbaimo", position: [0, 0, 0] },
     ],
   },
-  // 第 3 关：困难 —— 每侧 6 个车位，过道更窄一点，右侧多一堵墙
-  // ---------------------------------------------------------------------------
   {
-    id: 3,
-    label: "困难 (HARD)",
+    id: 4,
+    theme: "garage",
+    label: "地下车库 B2",
     difficultyStars: 3,
-    winText: "还行吧",
-    loseText: "玩的明白吗你",
-    winSubText: "有点东西啊",
-    loseSubText: "理他做什么，想停哪停哪",
+    challengeHint: "注意立柱，贴右墙停入 A-6",
+    winText: "负二层到达",
+    winSubText: "记住 A 区的车位，电梯就在前面。",
+    loseText: "再试一次",
+    loseSubText: "借对面空位摆正车身，注意右侧墙角。",
     timeLimitSec: 90,
     bgm: "/BGM/lixiang.mp3",
     wallet: 3000,
     penaltyPerHit: 1000,
-    initialPos: [0, 0, 8], // 偏一点出生，方便进车位
-    initialRotY: 2 * Math.PI, // 和 Math.PI 同向，数值上写成 2π
+    initialPos: [0, 0, 8],
+    initialRotY: 0,
     spotWidth: 1.3,
     spotDepth: 3,
-    targetSpots: ["A-6"], // 中等模式常只空一个，这里指定优先 A-6
-    silentEmptySpots: ["B-6", "B-5"],
+    targetSpots: ["A-6"],
+    silentEmptySpots: ["B-6", "B-5", "B-1", "W-2", "W-4", "W-5", "E-2", "E-3", "E-5"],
     emptySpotsCount: 1,
-    boundary: { size: 40 },
     walls: [
       { position: [0, 0.5, -4.4], args: [8, 0.8, 0.8] },
       { position: [4.32, 0.5, 0], args: [0.8, 0.8, 8.5] },
@@ -406,10 +403,9 @@ export const GAME_LEVELS: GameLevel[] = [
         count: 6,
         rotationY: Math.PI,
       },
+      ...northernPerimeter,
     ],
     propObstacles: [
-      // { kind: "xuegaotong", position: [3, 0, 2] },
-      // { kind: "dianpingche", position: [-2.2, 0, 5], rotation: [0, 0.4, 0] },
       {
         kind: "lixiangbaimo",
         position: [-2.65, 0, 2.6],
@@ -417,30 +413,28 @@ export const GAME_LEVELS: GameLevel[] = [
       },
     ],
   },
-
-  // ---------------------------------------------------------------------------
-  // 第 4 关：炼狱 —— U 形墙，左上/左下各横排 3，右侧竖列 4（along:"z" + 旋转贴墙）
-  // ---------------------------------------------------------------------------
   {
-    id: 4,
-    label: "炼狱 (HELL)",
+    id: 5,
+    theme: "roof",
+    label: "云端工地",
     difficultyStars: 4,
-    winText: "算你厉害",
-    loseText: "没用的东西",
-    winSubText: "这种车位我一般也不停",
-    loseSubText: "你先打方向，然后再踩油门啊",
+    challengeHint: "等吊物移开，从左侧进入 R-1",
+    winText: "夜班收工",
+    winSubText: "吊臂停了，城里的灯还亮着。",
+    loseText: "再试一次",
+    loseSubText: "等入口放行，借右下角的空位调整方向。",
     timeLimitSec: 100,
     bgm: "/BGM/AE86.mp3",
     wallet: 3000,
     penaltyPerHit: 2000,
-    initialPos: [-9, 0, 0], // 左侧开口，从左边开进场地
+    initialPos: [-9, 0, 0],
     initialRotY: 0,
     spotWidth: 1.3,
     spotDepth: 3,
-    targetSpots: ["R-1"], // 右侧一列里最靠外那个当目标空位；若游戏里上下反了可改成 R-4
+    targetSpots: ["R-1"],
     emptySpotsCount: 1,
-    boundary: { size: 40 },
-    // U 形墙：上、下、右三面；左边不封，当入口
+    boundary: { size: 22.8, height: 1.22, thickness: .18, panelWidth: 2.35 },
+    silentEmptySpots: ["BL-1", "BL-2", "R-2", "TL-3"],
     walls: [
       { position: [0, 0.5, -4.2], args: [9, 1, 0.5] },
       { position: [0, 0.5, 4.2], args: [9, 1, 0.5] },
@@ -461,7 +455,6 @@ export const GAME_LEVELS: GameLevel[] = [
         count: 3,
         rotationY: Math.PI,
       },
-      // 右侧沿墙一列：先在局部 Z 上铺 4 个，再整排 rotationY = π/2 转到贴右墙
       {
         kind: "yipai",
         idPrefix: "R",
@@ -472,91 +465,32 @@ export const GAME_LEVELS: GameLevel[] = [
       },
     ],
     propObstacles: [
-      { kind: "xuegaotong", position: [3.2, 0, 3.5] },
+      { kind: "xuegaotong", position: [3.57, 0, 3.66] },
       { kind: "dianpingche", position: [0, 0, -3], rotation: [0, -1, 0] },
-      // { kind: "lixiangbaimo", position: [0, 0, 0] },
     ],
   },
-  // ---------------------------------------------------------------------------
-  // 第 5 关：炼狱 —— U 形墙，左上/左下各横排 3，右侧竖列 4（along:"z" + 旋转贴墙）
-  // ---------------------------------------------------------------------------
-  {
-    id: 5,
-    label: "炼狱 (HELL)",
-    difficultyStars: 4,
-    winText: "愣头青，这种车位都停",
-    loseText: "别挪了 再挪也进不去了",
-    winSubText: "小胡，明年保费给他涨个5000",
-    loseSubText: "小胡，明年保费给他涨个2000",
-    timeLimitSec: 100,
-    bgm: "/BGM/TokyoDrift.mp3",
-    wallet: 3000,
-    penaltyPerHit: 2000,
-    initialPos: [-10, 0, 0], // 左侧开口，从左边开进场地
-    initialRotY: 0,
-    spotWidth: 1.2,
-    targetSpots: ["B-4"], // 目标空位
-    silentEmptySpots: ["B-3"],
-    emptySpotsCount: 1,
-    boundary: { size: 40 },
-    // U 形墙：上、下、右三面；左边不封，当入口
-    walls: [
-      { position: [0, 0, -2.8], args: [13.5, 0.2, 1] },
-      { position: [0, 0, 2.8], args: [13.5, 0.2, 1] },
-      { position: [7, 0.5, 0], args: [0.5, 1, 5.5] },
-    ],
-    parkingLayout: [
-      {
-        kind: "yipai",
-        idPrefix: "A",
-        anchor: [0, 0, 1.6],
-        count: 4,
-        rotationY: -Math.PI / 2,
-        along: "z",
-      },
-      // 右侧沿墙一列：先在局部 Z 上铺 4 个，再整排 rotationY = π/2 转到贴右墙
-      {
-        kind: "yipai",
-        idPrefix: "B",
-        anchor: [0, 0, -1.6],
-        count: 4,
-        rotationY: -Math.PI / 2,
-        along: "z",
-      },
-    ],
-    propObstacles: [
-      // { kind: "xuegaotong", position: [3.6, 0, 4] },
-      { kind: "dianpingche", position: [6, 0.5, 0], rotation: [0, -3.14, 0] },
-      {
-        kind: "lixiangbaimo",
-        position: [1.4, 0, -1.1],
-        rotation: [0, 0.15, 0],
-      },
-    ],
-  },
-  // 第 6 关：困难 —— 每侧 6 个车位，过道更窄一点，右侧多一堵墙
-  // ---------------------------------------------------------------------------
   {
     id: 6,
-    label: "炼狱 (HELL)",
+    theme: "iceland",
+    label: "冰岛极光",
     difficultyStars: 4,
-    winText: "通关成功",
-    loseText: "龙卷风摧毁停车场",
-    winSubText: "有点东西啊",
-    loseSubText: "你故意找茬是吧",
+    challengeHint: "冰面提前收油，三个绿框任选一个",
+    winText: "极光之夜",
+    winSubText: "车停好了，去木屋里暖暖手吧。",
+    loseText: "再试一次",
+    loseSubText: "在入口前减速，低速打方向，停进任一绿框。",
     timeLimitSec: 90,
     bgm: "/BGM/F1.mp3",
     wallet: 3000,
     penaltyPerHit: 3000,
-    initialPos: [0, 0, 8], // 偏一点出生，方便进车位
-    initialRotY: 2 * Math.PI, // 和 Math.PI 同向，数值上写成 2π
+    initialPos: [0, 0, 8],
+    initialRotY: 0,
     spotWidth: 1.3,
     spotDepth: 3,
     enableSpaceJump: true,
-    targetSpots: ["A-6", "A-5", "A-4"], // 中等模式常只空一个，这里指定优先 A-6
-    silentEmptySpots: ["B-1", "B-2"],
+    targetSpots: ["A-4", "A-5", "A-6"],
+    silentEmptySpots: ["B-1", "B-2", "W-2", "W-4", "W-5", "E-2", "E-3", "E-5"],
     emptySpotsCount: 3,
-    boundary: { size: 40 },
     walls: [
       { position: [0, 0.5, -4.1], args: [7.5, 0.3, 0.3] },
       { position: [4.2, 0.5, 0], args: [0.3, 0.3, 8.5] },
@@ -577,15 +511,51 @@ export const GAME_LEVELS: GameLevel[] = [
         count: 5,
         rotationY: Math.PI,
       },
+      ...northernPerimeter,
     ],
     propObstacles: [
-      // { kind: "xuegaotong", position: [3, 0, 2] },
-      // { kind: "dianpingche", position: [-2.2, 0, 5], rotation: [0, 0.4, 0] },
       {
         kind: "lixiangbaimo",
-        position: [1.8, 0, 2.5],
+        position: [1.45, 0, 2.5],
+        scale: .92,
         rotation: [0, 0.3, 0],
       },
+    ],
+  },
+  {
+    id: 7,
+    theme: "carrier",
+    label: "远洋甲板",
+    difficultyStars: 4,
+    challengeHint: "穿过跑道后右转，侧方停入 B-4",
+    winText: "七关通关",
+    winSubText: "从旧城区一路开到海上，最后一个车位也拿下了。",
+    loseText: "再试一次",
+    loseSubText: "绿灯再穿过跑道，右转进窄道，借 B-3 调整车身。",
+    timeLimitSec: 100,
+    bgm: "/BGM/TokyoDrift.mp3",
+    wallet: 3000,
+    penaltyPerHit: 2000,
+    // 右舷等候区朝左，穿过跑道后右转。两排车位与跑道平行，互不重叠。
+    initialPos: [8.25, 0, -10.45],
+    initialRotY: Math.PI,
+    spotWidth: 1.2,
+    spotDepth: 3.4,
+    targetSpots: ["B-4"],
+    silentEmptySpots: ["B-3", "B-2"],
+    emptySpotsCount: 1,
+    walls: [
+      { position: [-6.15, .1, -21.5], args: [.6, .2, 13.5] },
+      { position: [-.35, .1, -21.5], args: [1, .2, 13.5] },
+      { position: [-3.15, .5, -28.58], args: [5.5, 1, .5] },
+    ],
+    parkingLayout: [
+      { kind: "yipai", idPrefix: "A", anchor: [-1.55, 0, -21.5], count: 4, rotationY: Math.PI, along: "z" },
+      { kind: "yipai", idPrefix: "B", anchor: [-4.75, 0, -21.5], count: 4, rotationY: Math.PI, along: "z" },
+    ],
+    propObstacles: [
+      { kind: "dianpingche", position: [-3.15, 0, -27.5], rotation: [0, -Math.PI / 2, 0] },
+      { kind: "lixiangbaimo", position: [-4.62, 0, -19.8], rotation: [0, Math.PI / 2 + .15, 0] },
     ],
   },
 ];

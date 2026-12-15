@@ -1,3 +1,6 @@
+import { deckDrift, iceSlip, lateralVelocity } from "../config/drivingChallenges";
+import { hitsBarrier } from "../config/parkingCollision";
+import { soundEvent } from "../audio/events";
 import { useCallback, useRef, useState, useEffect, useMemo } from "react";
 import { useGLTF, Html } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
@@ -8,6 +11,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RigidBody, MeshCollider } from "@react-three/rapier";
 import { getVehicleConfig, getVehiclePaint, VEHICLES } from "../config/vehicles";
+import { useDrivingEnvironment } from "../config/drivingEnvironment";
+import { createSteeringWheel } from "./steeringWheel";
+import { createVehicleLights } from "./vehicleLights";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
 
 /** 设为 true 可线框查看凸包与车身是否对齐 */
@@ -43,17 +49,23 @@ const GameCar = ({
   currentModel = "xiaomi su7-action3",
   cameraMode = "orbit",
   carVisualRef = /** @type {import("react").RefObject<THREE.Group | null> | null} */ (null),
-  keyPressed,
+  keyPressed = undefined,
   enableSpaceJump = false,
+  challenge = { theme: "", hazard: { current: /** @type {import("../config/drivingChallenges").Zone | null} */ (null) }, clock: { current: 0 } },
+  frozen = false,
+  fixedEdge = 0,
+  fixedZones = /** @type {readonly (readonly [number, number, number, number])[] | undefined} */ (undefined),
   health,
   onCollision,
   setWheelSpeed,
-  setChetoufangxiang,
+  setChetoufangxiang = undefined,
   carRBRef, // 从 App 传入，供 ParkingLevel 读取碰撞/位置信息
   initialPos = [0, 0, 0], // 新增：初始位置
   initialRotY = 0, // 新增：初始旋转
 }) => {
   const wheelSpeedRef = useRef(0);
+  const lateral = useRef(0);
+  const hitDuringPass = useRef(false);
   const tempVec3 = useRef(new THREE.Vector3()); // 预分配 Vector3 减少 GC
   const upAxisRef = useRef(new THREE.Vector3(0, 1, 0));
   const sideVecRef = useRef(new THREE.Vector3());
@@ -91,10 +103,15 @@ const GameCar = ({
   const handleCollision = (event) => {
     const otherBody = event.other.rigidBody;
     if (otherBody?.userData?.type === "ground") return;
+    stopAtObstacle(otherBody?.userData);
+  };
+
+  const stopAtObstacle = (obstacle) => {
 
     // 获取当前车速计算伤害
     const speed = Math.abs(wheelSpeedRef.current);
-    const isParkingStructure = otherBody?.userData?.type === "parking-structure";
+    if (speed > .009) soundEvent({ type: "contact", speed, surface: obstacle?.part });
+    const isParkingStructure = obstacle?.type === "parking-structure";
 
     const minSpeedForDamage = 0.05;
     if (speed > minSpeedForDamage || isParkingStructure) {
@@ -105,6 +122,7 @@ const GameCar = ({
       }
 
       // 💥 碰撞瞬间停车：逻辑 1
+      lateral.current = 0;
       syncSpeed(0);
 
       // 🛡️ 坐标回退：逻辑 2 (防止穿墙卡死)
@@ -143,7 +161,11 @@ const GameCar = ({
   // 动态加载模型
   const vehicle = getVehicleConfig(currentModel);
   const { scene: loadedScene } = useGLTF(vehicle.modelPath);
-  const scene = useMemo(() => cloneVehicleScene(loadedScene), [loadedScene]);
+  const lowBeam = useDrivingEnvironment((state) => state.period !== "day" || state.rain);
+  const { scene, lights } = useMemo(() => {
+    const scene = cloneVehicleScene(loadedScene);
+    return { scene, lights: createVehicleLights(scene) };
+  }, [loadedScene]);
   useEffect(() => () => disposeVehicleScene(scene), [scene]);
   const { scene: activeHullRoot } = useGLTF(vehicle.hullPath);
 
@@ -223,8 +245,6 @@ const GameCar = ({
 
   const carbodyMaterialsRef = useRef([]);
   const glassMaterialRef = useRef(null);
-  const backlightMaterialRef = useRef(null);
-  const dadengMaterialRef = useRef(null);
 
   // 初始化：找到模型中的轮胎节点和材质
   useEffect(() => {
@@ -286,9 +306,6 @@ const GameCar = ({
           }
         }
         if (material.name === "Car_window") glassMaterialRef.current = material;
-        if (material.name === "Car_backlight")
-          backlightMaterialRef.current = material;
-        if (material.name === "dadeng") dadengMaterialRef.current = material;
       };
 
       if (Array.isArray(node.material)) {
@@ -304,6 +321,17 @@ const GameCar = ({
   useEffect(() => {
     applyPaintColor(paint);
   }, [applyPaintColor, paint]);
+
+  const steeringWheel = useRef(null);
+  useEffect(() => {
+    if (cameraMode !== "cockpit") return;
+    const wheel = createSteeringWheel(scene, currentModel);
+    steeringWheel.current = wheel;
+    return () => {
+      steeringWheel.current = null;
+      wheel?.dispose();
+    };
+  }, [scene, currentModel, cameraMode]);
 
   // The exterior assets use dark, reflective glass. Keep a clear view from
   // inside, and restore the cloned materials exactly when leaving the cabin.
@@ -350,38 +378,6 @@ const GameCar = ({
     };
   }, [cameraMode, scene]);
 
-  // 尾灯/大灯
-  const applyLights = useCallback((isBraking, isForward) => {
-    if (backlightMaterialRef.current) {
-      if (isBraking) {
-        backlightMaterialRef.current.color.set(1, 0, 0);
-        backlightMaterialRef.current.emissive.set(1, 0, 0);
-        backlightMaterialRef.current.emissiveIntensity = 50;
-      } else {
-        backlightMaterialRef.current.color.set(1, 1, 1);
-        backlightMaterialRef.current.emissive.set(1, 1, 1);
-        backlightMaterialRef.current.emissiveIntensity = 0;
-      }
-    }
-    if (dadengMaterialRef.current) {
-      dadengMaterialRef.current.emissiveIntensity = isForward ? 100 : 0;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (keyPressed) {
-      applyLights(keyPressed.s, keyPressed.w);
-      return;
-    }
-    const { s, w } = useInputStore.getState().keys;
-    applyLights(s, w);
-    return useInputStore.subscribe((state, prevState) => {
-      if (state.keys.s !== prevState.keys.s || state.keys.w !== prevState.keys.w) {
-        applyLights(state.keys.s, state.keys.w);
-      }
-    });
-  }, [applyLights, keyPressed]);
-
   // 悬挂：加速/刹车抬头压头（纯视觉，只改 carbodyParent 本地旋转）
   function update_xuangua(step, activeKeys) {
     if (!carbodyParent.current) return;
@@ -410,7 +406,7 @@ const GameCar = ({
       }
     }
     carbodyRotationz.current = currentRotationz;
-    carbodyParent.current.rotation.z = currentRotationz;
+
   }
 
   // 悬挂：左右转弯摆动（纯视觉）
@@ -436,7 +432,7 @@ const GameCar = ({
       }
     }
     carbodyRotationx.current = currentRotationx;
-    carbodyParent.current.rotation.x = currentRotationx;
+
   }
 
   useFrame((_, delta) => {
@@ -449,7 +445,22 @@ const GameCar = ({
     )
       return;
 
+    if (frozen) return;
     const activeKeys = getActiveKeys();
+    const { theme, clock, hazard } = challenge;
+    const slip = theme === "iceland" ? iceSlip(worldPos.current.z, wheelSpeedRef.current) : 0;
+    // A moving object can hit a stationary car. Charge once per crossing and
+    // keep the controls available so the player can back away.
+    if (!hazard.current) hitDuringPass.current = false;
+    else if (!hitDuringPass.current && hitsBarrier(worldPos.current.x, worldPos.current.z,
+      worldRotY.current, vehicle.footprint, Infinity, [hazard.current])) {
+      hitDuringPass.current = true;
+      lateral.current = 0;
+      syncSpeed(0);
+      soundEvent({ type: "contact", speed: .24, surface: "fence" });
+      onCollision(10);
+      return;
+    }
 
     // 帧率无关：以 60fps 为基准进行步长归一化，避免低帧机器车速变慢
     const dt = Math.min(delta, 1 / 30);
@@ -481,33 +492,36 @@ const GameCar = ({
     }
 
     // ---- 轮速更新 ----
+    const acceleration = jiasudu * (1 - .28 * slip);
     if (activeKeys.w && !activeKeys.s) {
       const newSpeed = Math.min(
-        wheelSpeedRef.current + jiasudu * step,
+        wheelSpeedRef.current + acceleration * step,
         MAX_WHEEL_SPEED,
       );
       syncSpeed(newSpeed);
     } else if (activeKeys.s && !activeKeys.w) {
       const newSpeed = Math.max(
-        wheelSpeedRef.current - jiasudu * step,
+        wheelSpeedRef.current - acceleration * step,
         -MAX_WHEEL_SPEED,
       );
       syncSpeed(newSpeed);
     } else if (activeKeys.s && activeKeys.w) {
-      const brakeFactor = Math.pow(0.9, step);
+      const brakeFactor = Math.pow(0.9 + .042 * slip, step);
       const finalSpeed =
         Math.abs(wheelSpeedRef.current * brakeFactor) < 0.01
           ? 0
           : wheelSpeedRef.current * brakeFactor;
       syncSpeed(finalSpeed);
     } else if (wheelSpeedRef.current !== 0) {
-      const frictionFactor = Math.pow(friction, step);
+      const frictionFactor = Math.pow(friction + .031 * slip, step);
       const finalSpeed =
         Math.abs(wheelSpeedRef.current * frictionFactor) < 0.01
           ? 0
           : wheelSpeedRef.current * frictionFactor;
       syncSpeed(finalSpeed);
     }
+
+    lights.update(activeKeys, wheelSpeedRef.current, lowBeam, delta);
 
     // ---- 旋转轮胎（纯视觉，改本地旋转完全没问题）----
     if (wheelSpeedRef.current !== 0) {
@@ -546,15 +560,32 @@ const GameCar = ({
       const newRotation = carbodyRotationx.current * Math.pow(0.95, step);
       carbodyRotationx.current =
         Math.abs(newRotation) < 0.002 ? 0 : newRotation;
-      carbodyParent.current.rotation.x = carbodyRotationx.current;
+
     }
     if (Math.abs(zuoqianlunParent.current.rotation.y) < 0.001) {
       zuoqianlunParent.current.rotation.y = 0;
       youqianlunParent.current.rotation.y = 0;
     }
 
+    steeringWheel.current?.update(zuoqianlunParent.current.rotation.y, MAX_TURN_ANGLE, delta);
+
+    // Keep driver and interior on the same rigid frame. The exaggerated
+    // suspension pose is for the exterior camera only.
+    const moving = Math.abs(wheelSpeedRef.current) >= 0.01;
+    if (moving) {
+      update_xuangua(step, activeKeys);
+      update_xuangua_zuoyou(step, activeKeys);
+    } else {
+      carbodyRotationz.current *= Math.pow(.95, step);
+      carbodyRotationx.current *= Math.pow(.95, step);
+    }
+    const exterior = cameraMode !== "cockpit";
+    carbodyParent.current.rotation.z = exterior ? carbodyRotationz.current : 0;
+    carbodyParent.current.rotation.x = exterior ? carbodyRotationx.current : 0;
+
     // ---- 停车时不计算移动，直接返回 ----
-    if (Math.abs(wheelSpeedRef.current) < 0.01) {
+    if (!moving) {
+      lateral.current = 0;
       lastValidPos.current.copy(worldPos.current); // 即使静止也更新有效位置
       lastValidRotY.current = worldRotY.current;
       carRBRef.current.setNextKinematicTranslation({
@@ -613,6 +644,21 @@ const GameCar = ({
       worldRotY.current += turnAngle;
     }
 
+    if (theme === "iceland" && dt > 0) {
+      lateral.current = lateralVelocity(lateral.current, wheelSpeedRef.current,
+        worldRotY.current - lastValidRotY.current, slip, dt);
+      const slide = lateral.current * WHEEL_RADIUS * step;
+      worldPos.current.x += Math.sin(worldRotY.current) * slide;
+      worldPos.current.z += Math.cos(worldRotY.current) * slide;
+    } else if (theme === "carrier") {
+      worldPos.current.x += deckDrift(clock.current, wheelSpeedRef.current) * step;
+    }
+
+    if (fixedZones && hitsBarrier(worldPos.current.x, worldPos.current.z,
+      worldRotY.current, vehicle.footprint, fixedEdge, fixedZones)) {
+      stopAtObstacle({ type: "parking-structure", part: "wall" });
+    }
+
     // ✅ 通过物理 API 驱动 RigidBody，carParent 作为子级自动跟随
     // 碰到障碍物时，物理引擎会阻止 RigidBody 移动，worldPos 也就停在那里
     carRBRef.current.setNextKinematicTranslation({
@@ -627,9 +673,6 @@ const GameCar = ({
       w: Math.cos(worldRotY.current / 2),
     });
 
-    // 悬挂视觉动画
-    update_xuangua(step, activeKeys);
-    update_xuangua_zuoyou(step, activeKeys);
   }, -0.5);
 
   return (
@@ -637,6 +680,9 @@ const GameCar = ({
     // carParent 作为子级，本地坐标 (0,0,0) 不动，只做悬挂 rotation 动画
     <RigidBody
       ref={carRBRef}
+      position={initialPos}
+      rotation={[0, initialRotY, 0]}
+      userData={{ type: "player-car" }}
       type="kinematicPosition"
       colliders={false} //禁用汽车自动生成的物理碰撞盒，用下方自定义的碰撞盒
       includeInvisible
@@ -681,6 +727,7 @@ const GameCar = ({
       <group ref={carVisualRef}>
         <group ref={carParent}>
           <primitive object={scene} ref={modelRef} />
+          <primitive object={lights.beams} />
         </group>
       </group>
     </RigidBody>

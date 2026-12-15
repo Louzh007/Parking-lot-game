@@ -40,6 +40,7 @@
 /* 紧邻悬停或激活胶囊时柔和淡出分割线，避免边缘视觉拥挤 */
 .game-toolbar-button:hover + .game-toolbar-divider,
 .game-toolbar-button[aria-pressed="true"] + .game-toolbar-divider,
+.game-toolbar-settings:has(> .game-toolbar-button:is(:hover, [aria-expanded="true"])) + .game-toolbar-divider,
 .game-toolbar-divider:has(+ .game-toolbar-button:hover),
 .game-toolbar-divider:has(+ .game-toolbar-button[aria-pressed="true"]),
 .game-toolbar-divider:has(+ .game-toolbar-settings > .game-toolbar-button:hover),
@@ -161,3 +162,78 @@
   .game-toolbar-divider { margin: 0 1px; }
 }
 @media (prefers-reduced-motion: reduce) { .game-toolbar-button, .game-toolbar-divider, .game-settings-models .game-settings-model-hover { transition: none; } }
+
+/* 驾驶环境面板以整条工具栏为锚点，窄屏下也不会溢出左侧。 */
+.game-toolbar-environment { position: static; }
+.game-level-choice { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: #fff; }
+.game-level-choice select { color-scheme: dark; color: #ffda9f; background: #ffffff12; border: 1px solid #ffffff29; border-radius: 7px; padding: 6px 10px; font: inherit; cursor: pointer; }
+.game-level-choice option { background: #252525; }
+.game-environment-panel {
+  width: 304px;
+  padding: 16px;
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+.game-periods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.game-period {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  text-align: center;
+  color: #ffffffc9;
+  font-size: 13px;
+  line-height: 18px;
+}
+.game-period input { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; opacity: 0; }
+.game-period-sky { display: block; width: 100%; border-radius: 7px; }
+.game-period-sky--dawn { color: #635776; }
+.game-period-sky--day { color: #375368; }
+.game-period-sky--dusk { color: #312237; }
+.game-period-sky--night { color: #0a0f20; }
+.game-period:hover { color: #fff; }
+.game-period:hover svg { outline: 1px solid #fff9; outline-offset: 2px; }
+.game-period:has(:checked) { color: #ffda9f; font-weight: 600; }
+.game-period input:checked + svg { outline: 2px solid #ffd18c; outline-offset: 2px; }
+.game-period:has(:focus-visible) { outline: 1px dashed #fff; outline-offset: 4px; border-radius: 6px; }
+.game-rain {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid #ffffff26;
+  padding-top: 12px;
+  color: inherit;
+  font: 500 14px/22px "PingFang SC", "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+.game-rain > span { margin-left: auto; background: #ffffff40; padding: 3px; width: 32px; border-radius: 99px; }
+.game-rain > span::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0004;
+}
+.game-rain[aria-checked="true"] > span { background: #ffd18c; }
+.game-rain[aria-checked="true"] > span::before { transform: translateX(16px); background: #382918; }
+@media (prefers-reduced-motion: no-preference) {
+  .game-rain > span::before { transition: transform .16s ease; }
+}
+@media (min-width: 701px) and (max-width: 1400px) {
+  .game-toolbar-button { padding: 0 8px; gap: 4px; }
+  .game-toolbar-button--camera > kbd { display: none; }
+  .game-toolbar-divider { margin: 0 1px; }
+}
+@media (min-width: 1051px) and (max-width: 1160px) {
+  .game-toolbar-button--camera > span { display: none; }
+}
+@media (max-width: 510px) {
+  .game-toolbar-button--custom > span,
+  .game-toolbar-settings .game-toolbar-button > span { display: none; }
+}
+@media (max-width: 370px) {
+  .game-toolbar { gap: 0; }
+  .game-toolbar-button > span { display: none; }
+  .game-toolbar-divider { margin: 0; }
+}

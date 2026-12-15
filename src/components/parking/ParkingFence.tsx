@@ -5,7 +5,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { LevelBoundaryConfig } from "../../config/gameLevels";
 import { buildFenceLayout, buildFenceSectionLayout, type FenceLayout } from "./boundaryLayout";
 
-const TILE_SIZE = 0.22;
+const TILE_SIZE = 0.135;
 
 /** 一次生成镀锌菱形网的颜色/裁切、圆丝法线及粗糙度；无需下载图片。 */
 function createWireTextures() {
@@ -15,7 +15,7 @@ function createWireTextures() {
   const orm = new Uint8Array(size * size * 4);
   const height = new Float32Array(size * size);
   const fract = (v: number) => v - Math.floor(v);
-  const wireRadius = 0.018;
+  const wireRadius = 0.032;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size;
@@ -134,8 +134,7 @@ function buildFenceGeometry(layout: FenceLayout) {
   return { steel: merge(steel), concrete: merge(concrete), net: merge(net) };
 }
 
-function FenceAssembly({ layout }: { layout: FenceLayout }) {
-  const { rapier } = useRapier();
+function WireFence({ layout }: { layout: FenceLayout }) {
   const geometry = useMemo(() => buildFenceGeometry(layout), [layout]);
   const textures = useMemo(createWireTextures, []);
   useEffect(() => () => {
@@ -148,7 +147,7 @@ function FenceAssembly({ layout }: { layout: FenceLayout }) {
   return (
     <group>
       <mesh geometry={geometry.steel} castShadow receiveShadow>
-        <meshStandardMaterial color="#788782" metalness={0.8} roughness={0.43} />
+        <meshStandardMaterial color="#788782" metalness={0.56} roughness={0.55} />
       </mesh>
       <mesh geometry={geometry.concrete} castShadow receiveShadow>
         <meshStandardMaterial color="#777971" roughness={0.97} />
@@ -159,6 +158,58 @@ function FenceAssembly({ layout }: { layout: FenceLayout }) {
           roughness={0.85} metalness={1} side={THREE.DoubleSide}
           transparent alphaTest={0.01} depthWrite={false} forceSinglePass />
       </mesh>
+    </group>
+  );
+}
+
+function RoadRails({ layout, steel }: { layout: FenceLayout; steel: boolean }) {
+  const geometry = useMemo(() => {
+    const pieces: THREE.BufferGeometry[] = [];
+    for (const { start, end } of layout.runs) {
+      const dx = end[0]-start[0], dz = end[1]-start[1];
+      const length = Math.hypot(dx, dz);
+      const count = Math.ceil(length / 1.5);
+      function bar(t: number, y: number, w: number, h: number, d: number, color: string) {
+        const g = new THREE.BoxGeometry(w,h,d).rotateY(Math.atan2(-dz,dx))
+          .translate(start[0]+t*dx, y, start[1]+t*dz);
+        const colors = new Float32Array(g.attributes.position.count * 3);
+        const tint = new THREE.Color(color);
+        for (let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
+        g.setAttribute("color", new THREE.BufferAttribute(colors,3));
+        pieces.push(g);
+      }
+      if (steel) {
+        bar(.5,.06,length,.12,.16,"#948f89");
+        bar(.5,.38,length,.14,.085,"#85888c");
+        for (const y of [.31,.38,.45]) bar(.5,y,length,.026,.13,"#c7cac6");
+        for (let i=0;i<=count;i++) {
+          if (dz && (!i || i===count)) continue;
+          bar(i/count,.29,.085,.38,.15,"#707373");
+          bar(i/count,.48,.092,.036,.155, i%4 ? "#b2b3ac" : "#eaa648");
+        }
+        continue;
+      }
+      for (let i=0;i<count;i++) {
+        for (const y of [.2,.415]) bar((i+.5)/count, y, length/count-.008,.088,.07, i%3 ? "#79533b" : "#906749");
+        if (dz && !i) continue;
+        bar(i/count,.28,.12,.56,.14,"#593a2c");
+        bar(i/count,.535,.126,.042,.145,i%3 ? "#bd9672" : "#e49c32");
+      }
+      if (!dz) bar(1,.28,.12,.56,.14,"#593a2c");
+    }
+    const merged = mergeGeometries(pieces)!;
+    pieces.forEach(p => p.dispose());
+    return merged;
+  }, [layout, steel]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} receiveShadow castShadow><meshStandardMaterial vertexColors roughness={steel ? .48 : .88} metalness={steel ? .42 : 0} /></mesh>;
+}
+
+function FenceAssembly({ layout, rails }: { layout: FenceLayout; rails?: boolean | "steel" }) {
+  const { rapier } = useRapier();
+  return (
+    <group>
+      {rails ? <RoadRails layout={layout} steel={rails === "steel"} /> : <WireFence layout={layout} />}
       <RigidBody type="fixed" colliders={false} activeCollisionTypes={rapier.ActiveCollisionTypes.ALL}
         userData={{ type: "parking-structure", part: "fence" }}>
         {layout.runs.map((run, index) => {
@@ -178,22 +229,23 @@ function FenceAssembly({ layout }: { layout: FenceLayout }) {
 }
 
 /** 无尖刺外围栅栏：完整包围关卡，只用于限制玩家活动区域。 */
-export default function ParkingFence({ boundary }: { boundary: LevelBoundaryConfig }) {
+export default function ParkingFence({ boundary, rails }: { boundary: LevelBoundaryConfig; rails?: boolean | "steel" }) {
   const layout = useMemo(() => buildFenceLayout(boundary), [boundary]);
-  return <group name="parking-boundary-fence"><FenceAssembly layout={layout} /></group>;
+  return <group name="parking-boundary-fence"><FenceAssembly layout={layout} rails={rails} /></group>;
 }
 
 /** 自定义组件：可自由调整长度、高度、位置和朝向的单段栅栏。 */
 export function ParkingFenceSection({
-  position, rotationY = 0, length, height = 1.65,
+  position, rotationY = 0, length, height = 1.65, rails,
 }: {
   position: [number, number, number];
   rotationY?: number;
   length: number;
   height?: number;
+  rails?: boolean | "steel";
 }) {
   const layout = useMemo(() => buildFenceSectionLayout(length, height), [length, height]);
   return <group name="parking-fence-section" position={position} rotation={[0, rotationY, 0]}>
-    <FenceAssembly layout={layout} />
+    <FenceAssembly layout={layout} rails={rails} />
   </group>;
 }

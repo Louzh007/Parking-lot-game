@@ -4,11 +4,16 @@ import { defineConfig } from "vite";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Keep generated dependency chunks separate from the checked-in Vite cache.
+  cacheDir: "node_modules/.cache/parking-vite",
   base: `/`,
   build: {
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Keep Rollup's shared CommonJS glue independent of React and R3F.
+          // Otherwise the production bundles can depend on each other during React initialization.
+          if (id.includes("commonjsHelpers.js")) return "vendor-commonjs";
           if (!id.includes("node_modules")) return;
           if (
             id.includes("@dimforge/rapier") ||

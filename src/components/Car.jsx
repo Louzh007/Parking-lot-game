@@ -1,3 +1,4 @@
+import { soundEvent } from "../audio/events";
 import { useMemo, useRef, useState, useEffect, useCallback } from "react";
 import {
   useGLTF,
@@ -30,11 +31,11 @@ import { VEHICLE_INTERACTIONS, getVehicleInteraction, playVehicleInteraction } f
 // }
 const Car = ({
   currentModel = "xiaomi su7-action3", // 默认模型
-  keyPressed, // 可选：测试页面可传自定义按键，默认直接读 useInputStore
+  keyPressed = undefined, // 可选：测试页面可传自定义按键，默认直接读 useInputStore
   setIsLoading,
   setLoadingProgress, // 默认空函数
   setWheelSpeed, // 可选回调
-  setChetoufangxiang, // 可选回调
+  setChetoufangxiang = undefined, // 可选回调
 }) => {
   const wheelSpeedRef = useRef(0); // 保留 ref 存储实时值（避免异步问题）
   // 记录车上一次位置，用于判断车辆是否移动
@@ -405,6 +406,7 @@ const Car = ({
   const setPartOpen = useCallback((key, open) => {
     const action = partActionsRef.current[key];
     if (!action) return;
+    soundEvent({ type: "part", part: key, open, delay: action.time / 2 });
     playVehicleInteraction(action, open);
     openPartsRef.current = { ...openPartsRef.current, [key]: open };
     setOpenParts(openPartsRef.current);

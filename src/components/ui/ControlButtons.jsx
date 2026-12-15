@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useInputStore } from "../state";
 
-export default function ControlButtons({ keyPressed: propKeyPressed, onKeyChange, style }) {
+export default function ControlButtons({ keyPressed: propKeyPressed = undefined, onKeyChange = undefined, style }) {
   const storeKeys = useInputStore((state) => state.keys);
   const setStoreKey = useInputStore((state) => state.setKey);
   const resetStoreKeys = useInputStore((state) => state.resetKeys);

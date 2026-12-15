@@ -14,9 +14,9 @@ type DriveKey = "w" | "a" | "s" | "d";
 type Position = [number, number, number];
 const ORIGIN: Position = [0, 0, 0];
 const EXPECTED_EYES: Record<string, Position> = {
-  "xiaomi su7-action3": [0.14, 0.57, -0.22],
-  su7U2: [0.14, 0.59, -0.23],
-  "xiaomi-yu7": [0.05, 0.60, -0.22],
+  "xiaomi su7-action3": [0.105, 0.57, -0.2144],
+  su7U2: [0.105, 0.59, -0.2263],
+  "xiaomi-yu7": [0.02, 0.60, -0.1871],
 };
 interface Sample {
   state: "pass" | "fail" | "orbit";

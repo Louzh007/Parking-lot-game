@@ -12,13 +12,13 @@ import {
 const SEGMENTS = 24;
 const GUIDE_LENGTH = 2.1;
 const GUIDE_HEIGHT = 0.023;
-const LINE_HALF_WIDTH = 0.018;
+const LINE_HALF_WIDTH = 0.033;
 const BUMPER_GAP = 0.07;
 
 export function createReverseGuides(halfWidth: number, rearX: number, wheelbase: number) {
   const group = new Group();
-  const yellow = new Color("#ffdf43");
-  const red = new Color("#ff674b");
+  const yellow = new Color("#ffd500").multiplyScalar(1.4);
+  const red = new Color("#ff3912");
   const material = new MeshBasicMaterial({
     side: DoubleSide,
     vertexColors: true,

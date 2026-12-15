@@ -7,7 +7,8 @@ import ParkingCarport from "./ParkingCarport";
 import ConcreteBarrier from "./ConcreteBarrier";
 
 /** 关卡与自定义地图共用的设施入口；不参与外围边界生成。 */
-export default function ParkingFacility({ config, carRigidBodyRef }: {
+export default function ParkingFacility({ config, carRigidBodyRef, rails }: {
+  rails?: boolean;
   config: ParkingFacilityConfig;
   carRigidBodyRef: RefObject<RapierRigidBody | null>;
 }) {
@@ -17,7 +18,7 @@ export default function ParkingFacility({ config, carRigidBodyRef }: {
       carRigidBodyRef={carRigidBodyRef} />;
   }
   if (kind === "fence") {
-    return <ParkingFenceSection position={position} rotationY={rotationY} length={width} height={height} />;
+    return <ParkingFenceSection rails={rails} position={position} rotationY={rotationY} length={width} height={height} />;
   }
   if (kind === "barrier") {
     return <ConcreteBarrier position={position} rotationY={rotationY} width={width} depth={depth} height={height} />;

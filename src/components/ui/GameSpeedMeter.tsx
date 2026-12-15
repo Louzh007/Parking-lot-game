@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type RefObject } from "react";
 import { runtimeVehicleState, useInputStore } from "../state";
+import { drivingReadout } from "../parking/cockpitState";
 import "./GameSpeedMeter.css";
 
 interface GameSpeedMeterProps {
@@ -54,22 +55,9 @@ export default function GameSpeedMeter({
       const absSpeed = Math.abs(signedSpeed);
       const keys = useInputStore.getState().keys;
 
-      let gear: GearMode = "P";
-      if (signedSpeed < -0.006 || (absSpeed <= 0.006 && keys.s && !keys.w)) {
-        gear = "R";
-      } else if (
-        signedSpeed > 0.006 ||
-        (absSpeed <= 0.006 && keys.w && !keys.s)
-      ) {
-        gear = "D";
-      }
-
-      const speedKmh = Math.min(
-        (absSpeed / maxWheelSpeed) * maxDisplaySpeed,
-        maxDisplaySpeed,
+      const { gear, ratio, kmh: dispSpeed } = drivingReadout(
+        signedSpeed, keys, maxWheelSpeed, maxDisplaySpeed,
       );
-      const dispSpeed = absSpeed < 0.006 ? 0 : Math.max(1, Math.round(speedKmh));
-      const ratio = Math.min(1, speedKmh / maxDisplaySpeed);
       const litCount =
         absSpeed < 0.006 ? 0 : Math.max(1, Math.ceil(ratio * BAR_COUNT));
 

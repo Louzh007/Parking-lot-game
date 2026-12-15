@@ -1,21 +1,39 @@
+import { siteStripZ } from "../../config/roofLayout";
 import * as THREE from "three";
+import { roofMask } from "./rainShelter";
 
-/** 按项目半比例车辆尺度（车长约 2.4 单位）标定：暖灰干燥风化沥青 + 细网状龟裂 + 轮胎印 + 柔和油渍微反光。 */
+/** 按项目半比例车辆尺度（车长约 2.4 单位）标定：中灰干燥风化沥青 + 细网状龟裂 + 轮胎印 + 柔和油渍微反光。 */
 export const PARKING_ASPHALT = {
-  detailWorldSize: 1.35,
-  weatherWorldSize: 32,
+  detailWorldSize: 3.1,
+  weatherWorldSize: 24,
   detailResolution: 512,
   weatherResolution: 1024,
-  dampStrength: 0.72,
-  puddleStrength: 0.38,
+  dampStrength: 0.36,
 } as const;
 
 let sharedMaterial: THREE.MeshStandardMaterial | null = null;
+let roofMaterial: THREE.MeshStandardMaterial | null = null;
+let desertMaterial: THREE.MeshStandardMaterial | null = null;
 let sharedWeatherTexture: THREE.DataTexture | null = null;
 const sharedPaintMaterials = new Map<string, THREE.MeshStandardMaterial>();
+// 地面、道路和白线用同一帧的雨量和时间。切换天气只改 uniform，不重建贴图或编译着色器。
+const parkingRain = new THREE.Uniform(new THREE.Vector2());
+
+export function updateParkingRain(rain: boolean, elapsedSeconds: number) {
+  parkingRain.value.set(rain ? 1 : 0, elapsedSeconds);
+}
 
 /** 轻量世界空间 2D 噪声函数（无 pow，兼容 Metal/WebGL，用于有机水洼边界与标线斑驳掉漆） */
 const PARKING_WORLD_NOISE_GLSL = /* glsl */ `
+uniform vec2 uParkingRain;
+uniform sampler2D uRoofMask;
+
+float parkingRainAt(vec2 xz) {
+  if (uParkingRain.x <= 0.0) return 0.0;
+  float roofHeight = texture2D(uRoofMask, xz / 64.0 + 0.5).r;
+  return 1.0 - smoothstep(0.0, 0.08, roofHeight);
+}
+
 float parkingHash21(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
   p3 += dot(p3, p3.yzx + 33.33);
@@ -31,6 +49,36 @@ float parkingNoise2(vec2 p) {
   float c = parkingHash21(i + vec2(0.0, 1.0));
   float d = parkingHash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// 沥青和标线上的水膜跨网格连续，沿原有低洼处蓄水。
+void parkingWaterFilm(float rain, float basin, inout float damp, inout float soak, inout float puddle) {
+  damp = mix(damp, 1.0, rain);
+  soak = mix(soak, 0.38 + 0.62 * smoothstep(0.02, 0.40, basin), rain);
+  puddle = mix(puddle, smoothstep(0.38, 0.58, basin), rain);
+}
+
+// 每格一次水滴冲击。圆心和时间相位错开，波纹在抵达格子边缘前消散。
+vec2 parkingRipple(vec2 xz) {
+  vec2 uv = xz * 3.6;
+  vec2 cell = floor(uv);
+  float cycle = uParkingRain.y * 1.6 + parkingHash21(cell);
+  float age = fract(cycle);
+  vec2 seed = cell + floor(cycle) * vec2(9.0, 17.0);
+  vec2 center = 0.36 + 0.28 * vec2(parkingHash21(seed), parkingHash21(seed + 7.5));
+  vec2 delta = fract(uv) - center;
+  float radius = length(delta);
+  float d = (radius - 0.30 * age) * 15.0;
+  float wave = d * max(0.0, 1.0 - d * d);
+  float amplitude = smoothstep(0.0, 0.09, age) * (1.0 - smoothstep(0.2, 0.96, age));
+  return (delta / max(0.012, radius)) * wave * amplitude;
+}
+
+vec3 parkingRainNormal(vec3 surface, vec2 xz, float puddle, float distanceToCamera) {
+  float water = puddle * (1.0 - smoothstep(4.0, 10.0, distanceToCamera));
+  if (water <= 0.001) return surface;
+  vec2 slope = parkingRipple(xz) * water * 0.29;
+  return normalize(surface + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));
 }
 `;
 
@@ -82,8 +130,8 @@ function texture(data: Uint8Array, size: number, name: string, color = false) {
 function createAggregate() {
   const size = PARKING_ASPHALT.detailResolution;
   const random = randomGenerator(0x61737068);
-  const low = noiseGrid(25, random);
-  const mid = noiseGrid(143, random);
+  const low = noiseGrid(48, random);
+  const mid = noiseGrid(190, random);
   const height = new Float32Array(size * size);
   const color = new Uint8Array(size * size * 4);
   const roughness = new Uint8Array(size * size * 4);
@@ -94,12 +142,12 @@ function createAggregate() {
       const i = y * size + x;
       const n = mid(x / size, y / size);
       const grain = random();
-      const stone = smooth(0.57, 0.81, n * 0.62 + grain * 0.38);
-      // 暖灰干沥青颗粒基调，在黄昏暖光下自然呈现写实室外沥青质感
-      const value = 48 + low(x / size, y / size) * 8 + grain * 5 + stone * 10;
+      // 小块石英、玄武岩骨料和暗色胶结料。留出亮度跨度，让俯视降采样后仍能读出颗粒。
+      const stone = smooth(0.62, 0.84, n * 0.53 + grain * 0.47);
+      const value = 48 + low(x / size, y / size) * 13 + grain * 17 + n * 9 + stone * 16;
       height[i] = n * 0.55 + grain * 0.26 + stone * 0.13;
-      color.set([value * 1.03, value * 1.01, value * 0.96, 255], i * 4);
-      const r = 231 + grain * 15 - stone * 7;
+      color.set([value, value, value * 0.99, 255], i * 4);
+      const r = 221 + grain * 23 - stone * 17;
       roughness.set([r, r, r, 255], i * 4);
     }
   }
@@ -133,12 +181,12 @@ function createWeather() {
   const pixelsPerUnit = size / PARKING_ASPHALT.weatherWorldSize;
 
   // 老旧修补块：按半比例车位尺度缩放，避免单块补丁比几台车还大。
-  for (let p = 0; p < 72; p++) {
+  for (let p = 0; p < 32; p++) {
     const cx = random() * size;
     const cy = random() * size;
-    const halfW = (0.28 + random() * 0.72) * pixelsPerUnit;
-    const halfH = (0.42 + random() * 1.1) * pixelsPerUnit;
-    const angle = random() * Math.PI;
+    const halfW = (0.23 + random() * 0.41) * pixelsPerUnit;
+    const halfH = (0.4 + random() * 0.90) * pixelsPerUnit;
+    const angle = (p % 2) * Math.PI / 2 + (random() - 0.5) * 0.12;
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     const radius = Math.ceil(Math.hypot(halfW, halfH) + 2);
@@ -147,8 +195,31 @@ function createWeather() {
         const dx = x - cx;
         const dy = y - cy;
         const edge = Math.max(Math.abs(dx * c + dy * s) / halfW, Math.abs(-dx * s + dy * c) / halfH);
-        const mask = 1 - smooth(0.88, 1.08, edge + (fine(x / size, y / size) - 0.5) * 0.15);
+        const mask = 0.53 * (1 - smooth(0.92, 1.04, edge + (fine(x / size, y / size) - 0.5) * 0.18));
         patches[y * size + x] = Math.max(patches[y * size + x], mask);
+      }
+    }
+  }
+
+  // 油迹以大小不一的点簇分布，部分老油迹会留下边缘更深的晕圈。
+  for (let stain = 0; stain < 160; stain++) {
+    const x0 = random() * size;
+    const y0 = random() * size;
+    const scale = (0.055 + random() * 0.20) * pixelsPerUnit;
+    const strength = 0.38 + random() * 0.60;
+    for (let spot = 0; spot < 12; spot++) {
+      const spread = 0.7 + spot * 0.25;
+      const cx = x0 + (random() - 0.5) * scale * spread;
+      const cy = y0 + (random() - 0.5) * scale * spread;
+      const radius = (random() * 0.52 + 0.55) * scale / spread;
+      const aspect = 1 + random() * 0.8;
+      for (let y = Math.floor(cy - radius); y <= cy + radius; y++) {
+        for (let x = Math.floor(cx - radius); x <= cx + radius; x++) {
+          const d = Math.hypot(x - cx, (y - cy) * aspect) / radius;
+          const mask = (1 - smooth(0.72, 1.04, d)) * (0.7 + d * 0.3);
+          const i = ((y + size) % size) * size + (x + size) % size;
+          patches[i] = Math.max(patches[i], mask * strength);
+        }
       }
     }
   }
@@ -168,44 +239,39 @@ function createWeather() {
     }
   };
 
-  // 密集细锐分叉沥青龟裂纹（网状分支，贴近真实老旧停车场路面）。
-  for (let p = 0; p < 240; p++) {
-    let x = 8 + random() * (size - 16);
-    let y = 8 + random() * (size - 16);
-    let angle = random() * Math.PI * 2;
-    const steps = 6 + Math.floor(random() * 10);
-    for (let step = 0; step < steps; step++) {
-      angle += (random() - 0.5) * 1.1;
-      const length = (0.12 + random() * 0.30) * pixelsPerUnit;
+  // 断续分叉，末梢逐渐减细。主裂缝两侧叠加松动骨料的暗边。
+  function fracture(x: number, y: number, heading: number, steps: number, main: boolean) {
+    let bearing = heading;
+    for (let i = 0; i < steps; i++) {
+      bearing += (random() - 0.5) * 0.56;
+      const angle = bearing + (random() - 0.5) * 1.65;
+      const length = (0.04 + random() * 0.105) * pixelsPerUnit;
       const nx = x + Math.cos(angle) * length;
       const ny = y + Math.sin(angle) * length;
-      segment(x, y, nx, ny, 0.18 + random() * 0.24, 0.55 + random() * 0.32);
-      if (step % 2 === 1 && random() < 0.72) {
-        const branchAngle = angle + (random() < 0.5 ? -1 : 1) * (0.48 + random() * 0.65);
-        const bx = nx + Math.cos(branchAngle) * length * 1.15;
-        const by = ny + Math.sin(branchAngle) * length * 1.15;
-        segment(nx, ny, bx, by, 0.15, 0.48);
-        if (random() < 0.45) {
-          const subAngle = branchAngle + (random() < 0.5 ? -1 : 1) * 0.6;
-          segment(bx, by, bx + Math.cos(subAngle) * length * 0.85,
-            by + Math.sin(subAngle) * length * 0.85, 0.12, 0.38);
-        }
+      const strength = (0.64 + random() * 0.35) * (1 - smooth(0.6, 1, i / steps));
+      if (main) segment(x, y, nx, ny, 1.9, strength * 0.28);
+      segment(x, y, nx, ny, main ? 0.28 : 0.14, strength * (main ? 1 : 0.80));
+      if (main && random() < 0.15) {
+        fracture(x, y, bearing + (random() < 0.5 ? -1 : 1) * 1.24, 4 + random() * 13, false);
       }
       x = nx;
       y = ny;
     }
   }
+  for (let p = 0; p < 131; p++) {
+    fracture(random() * size, random() * size, random() * Math.PI * 2, 12 + random() * 41, true);
+  }
 
-  // 弧形双轨轮胎摩擦印（弯道转向留下的柔和橡胶暗痕，写入 patches 通道与补丁叠加）
-  for (let t = 0; t < 26; t++) {
+  // 弧形双轨轮胎摩擦印（与裂缝共用遮罩，沿弧逐渐淡出）
+  for (let t = 0; t < 25; t++) {
     const cx = random() * size;
     const cy = random() * size;
     const turnRadius = (2.2 + random() * 4.5) * pixelsPerUnit;
     const startAngle = random() * Math.PI * 2;
     const sweep = (0.45 + random() * 0.95) * (random() < 0.5 ? 1 : -1);
     const wheelTrack = 0.72 * pixelsPerUnit;
-    const segCount = 14;
-    const strength = 0.24 + random() * 0.22;
+    const segCount = 30;
+    const strength = 0.34 + random() * 0.29;
     for (const offset of [-wheelTrack * 0.5, wheelTrack * 0.5]) {
       const r = turnRadius + offset;
       for (let s = 0; s < segCount; s++) {
@@ -217,8 +283,8 @@ function createWeather() {
           cy + Math.sin(a0) * r,
           cx + Math.cos(a1) * r,
           cy + Math.sin(a1) * r,
-          0.95,
-          strength * fade * 0.62,
+          2.85,
+          strength * fade,
         );
       }
     }
@@ -229,11 +295,13 @@ function createWeather() {
       const u = x / size;
       const v = y / size;
       const i = y * size + x;
-      const weather = broad(u, v) * 0.46 + medium(u, v) * 0.38 + fine(u, v) * 0.16;
+      const m = medium(u, v);
+      const f = fine(u, v);
+      const weather = broad(u, v) * 0.42 + m * 0.29 + f * 0.29;
       // 柔和油渍/微潮暗斑场（不再形成大片蓝黑深水潭，而是自然的局部油污与微湿反光斑）
-      const basin = damp(u, v) * 0.62 + medium(u, v) * 0.26 + fine(u, v) * 0.12;
+      const basin = damp(u, v) * 0.62 + m * 0.26 + f * 0.12;
       const wet = smooth(0.42, 0.86, basin);
-      // R 风化明暗，G 局部油渍与微潮暗斑，B 修补块，A 细龟裂+轮胎擦痕，四种遮罩共用一次采样。
+      // R 风化明暗，G 局部油渍与微潮暗斑，B 修补块与油渍，A 细龟裂+轮胎擦痕，四种遮罩共用一次采样。
       data.set([weather * 255, wet * 255, patches[i] * 255, cracks[i] * 255], i * 4);
     }
   }
@@ -268,16 +336,48 @@ export function applyParkingAsphaltUVs(
 }
 
 /** 首次进入游戏时生成一次，全场共享；由 app 生命周期持有，网格卸载时不销毁。 */
-export function getParkingAsphaltMaterial() {
-  if (sharedMaterial) return sharedMaterial;
-  const aggregate = createAggregate();
+export function getParkingAsphaltMaterial(desert = false, roof = false): THREE.MeshStandardMaterial {
+  if (roof) {
+    if (roofMaterial) return roofMaterial;
+    const asphalt = getParkingAsphaltMaterial();
+    roofMaterial = asphalt.clone();
+    roofMaterial.name = "roof-concrete";
+    roofMaterial.onBeforeCompile = (shader, renderer) => {
+      asphalt.onBeforeCompile(shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
+        #include <color_fragment>
+        vec2 p = vParkingWorldXZ;
+        float stripZ = p.y - (${siteStripZ});
+        if (abs(p.x-.05)<1.54 && abs(stripZ+1.14)<.98) discard;
+        // Concrete slab joints, mottled cement and darker tyre scuffs.
+        vec2 joint = abs(fract((p+.015*chip)/3.8+.5)-.5)*3.8;
+        float seam = 1.-smoothstep(.0,.013,min(joint.x,joint.y));
+        float curve = length((p-vec2(-1.,-1.2))*vec2(1.,1.15));
+        float marks = 1.-smoothstep(.043,.097,abs(abs(curve-5.1)-.41));
+        float wear = marks * smoothstep(.32,.65,parkingWeather.r);
+        float contact = 1.-smoothstep(.11,.48,max(abs(stripZ),abs(p.x)-5.86));
+        float rim = smoothstep(10.95,11.49,max(abs(p.x),abs(p.y)));
+        diffuseColor.rgb *= vec3(1.64,1.45,1.23) * (1.-.18*seam-.46*wear) * (1.-.52*contact-.43*rim);
+      `).replace("#include <opaque_fragment>", `
+        // Local spill from the cabin doorway, without a fourth dynamic light.
+        vec2 door = (vParkingWorldXZ-vec2(-5.05,-9.07))*vec2(.64,.42);
+        outgoingLight += diffuseColor.rgb * vec3(1.55,.74,.25) * (1.-smoothstep(.05,1.,dot(door,door)));
+        #include <opaque_fragment>
+      `);
+    };
+    roofMaterial.customProgramCacheKey = () => "roof-concrete-v2";
+    return roofMaterial;
+  }
+  if (desert && desertMaterial) return desertMaterial;
+  if (!desert && sharedMaterial) return sharedMaterial;
+  const aggregate = desert ? getParkingAsphaltMaterial() : createAggregate();
   const weather = getSharedWeatherTexture();
   const material = new THREE.MeshStandardMaterial({
-    ...aggregate,
-    color: "#c6c9c8",
+    map: aggregate.map, normalMap: aggregate.normalMap, roughnessMap: aggregate.roughnessMap,
+    color: "#e5ebf1",
     metalness: 0,
     roughness: 0.99,
-    normalScale: new THREE.Vector2(0.15, 0.15),
+    normalScale: new THREE.Vector2(0.24, 0.24),
     // 干沥青保持克制的低环境反光，潮湿区与积水洼在着色器中按菲涅尔与水膜动态提亮。
     envMapIntensity: 0.26,
     side: THREE.DoubleSide,
@@ -285,6 +385,8 @@ export function getParkingAsphaltMaterial() {
   material.name = "parking-weathered-asphalt";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uParkingWeather = { value: weather };
+    shader.uniforms.uParkingRain = parkingRain;
+    shader.uniforms.uRoofMask = roofMask;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vParkingWorldXZ;")
       .replace(
@@ -302,7 +404,10 @@ export function getParkingAsphaltMaterial() {
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        vec4 parkingWeather = texture2D(uParkingWeather, vParkingWorldXZ / ${PARKING_ASPHALT.weatherWorldSize.toFixed(1)} + 0.5);
+        // 低频扭曲沿断口延伸，细碎石料随机打散纹理边缘。偏移仅约半个遮罩像素。
+        vec2 chip = vec2(parkingNoise2(vParkingWorldXZ * 19.0), parkingNoise2(vParkingWorldXZ * 41.0)) - 0.5;
+        vec2 weatherUV = (vParkingWorldXZ + 0.028 * chip) / ${PARKING_ASPHALT.weatherWorldSize.toFixed(1)} + 0.5;
+        vec4 parkingWeather = texture2D(uParkingWeather, weatherUV);
         // 世界空间次米/厘米级有机噪声 + 骨料微起伏，让水洼沿沥青颗粒缝隙自然蔓延，消除低频遮罩锯齿
         float parkingShoreNoise = parkingNoise2(vParkingWorldXZ * 4.5) * 0.65 + parkingNoise2(vParkingWorldXZ * 14.0) * 0.35;
         float parkingMicroBed = clamp(diffuseColor.g * 3.8, 0.0, 1.0);
@@ -313,23 +418,26 @@ export function getParkingAsphaltMaterial() {
 
         // 柔和过渡：干燥风化沥青 -> 局部油渍/微潮暗斑 -> 极少量细微湿润光泽（去掉生硬蓝黑水坑）
         float parkingDamp = smoothstep(0.28, 0.70, parkingWetField) * ${PARKING_ASPHALT.dampStrength.toFixed(2)};
-        float parkingSoak = smoothstep(0.64, 0.88, parkingWetField) * ${PARKING_ASPHALT.dampStrength.toFixed(2)};
-        float parkingPuddle = smoothstep(0.80, 0.94, parkingWetField) * ${PARKING_ASPHALT.puddleStrength.toFixed(2)};
+        float parkingSoak = smoothstep(0.78, 0.95, parkingWetField) * 0.53;
+        float parkingPuddle = 0.0;
+        float rain = parkingRainAt(vParkingWorldXZ);
+        parkingWaterFilm(rain, parkingWetField, parkingDamp, parkingSoak, parkingPuddle);
 
-        diffuseColor.rgb *= mix(0.70, 1.22, smoothstep(0.20, 0.80, parkingWeather.r));
-        diffuseColor.rgb *= 1.0 - parkingWeather.b * 0.34;
-        diffuseColor.rgb *= 1.0 - parkingWeather.a * 0.62;
+        diffuseColor.rgb *= mix(0.69, 1.27, smoothstep(0.20, 0.80, parkingWeather.r));
+        diffuseColor.rgb *= 1.0 - parkingWeather.b * 0.74;
+        diffuseColor.rgb *= 1.0 - parkingWeather.a * 0.84;
         // 局部油渍/潮斑柔和压暗，保持暖褐暗调而非突兀深蓝切块
-        diffuseColor.rgb *= 1.0 - parkingDamp * 0.22 - parkingSoak * 0.18;
+        diffuseColor.rgb *= 1.0 - parkingDamp * 0.33 - parkingSoak * 0.19;
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.75, 0.91), parkingSoak * (1.0 - rain));
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.74, 0.72), parkingPuddle * 0.42);
       `,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.56, parkingDamp);
-        roughnessFactor = mix(roughnessFactor, 0.30, parkingSoak);
-        roughnessFactor = mix(roughnessFactor, 0.14, parkingPuddle);
+        roughnessFactor = mix(roughnessFactor, 0.62, parkingDamp);
+        roughnessFactor = mix(roughnessFactor, 0.35, parkingSoak);
+        roughnessFactor = mix(roughnessFactor, 0.23, parkingPuddle);
         roughnessFactor = mix(roughnessFactor, 0.82, parkingWeather.b * 0.32 * (1.0 - parkingPuddle));
       `,
       )
@@ -339,6 +447,7 @@ export function getParkingAsphaltMaterial() {
         // 微湿油渍处轻度柔化骨料颗粒，保留路面真实微纹理
         vec3 parkingBlendN = mix(normal, nonPerturbedNormal, clamp(parkingPuddle * 0.55 + parkingSoak * 0.22, 0.0, 0.72));
         normal = parkingBlendN / max(length(parkingBlendN), 0.0001);
+        normal = parkingRainNormal(normal, vParkingWorldXZ, rain * parkingPuddle, length(vViewPosition));
       `,
       )
       .replace(
@@ -351,14 +460,35 @@ export function getParkingAsphaltMaterial() {
           + parkingDamp * (0.45 + parkingFres2 * 0.45)
           + parkingSoak * (0.95 + parkingFres2 * 0.65)
           + parkingPuddle * (1.55 + parkingFres2 * 0.95);
-        radiance = clamp(radiance, vec3(0.0), vec3(16.0)) * parkingEnvBoost;
+        radiance = clamp(radiance, vec3(0.0), vec3(16.0)) * parkingEnvBoost * mix(0.52, 0.83, rain);
         radiance = radiance / (vec3(1.0) + radiance * 0.35);
+        #ifdef USE_FOG
+          // 雨天雾色就是天空的地平线色，补足静态环境贴图缺少的阴天反射。
+          radiance += fogColor * rain * (0.12 + parkingPuddle * 0.48);
+        #endif
       `,
       );
   };
-  material.customProgramCacheKey = () => "parking-asphalt-world-weather-v7";
+  if (desert) {
+    const applyWeather = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      applyWeather.call(material, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
+        #include <color_fragment>
+        vec2 edge = abs(vParkingWorldXZ);
+        float sandNoise = parkingWeather.r * .46 + parkingShoreNoise * .38 + parkingMicroBed * .16;
+        float bank = smoothstep(8.6, 11.7, max(edge.x,edge.y) + 2.8 * (sandNoise - .46));
+        float drift = smoothstep(.48,.75,sandNoise) * .36;
+        vec3 dustColor = vec3(.46,.216,.094) * (.62 + parkingMicroBed) * (1. - .54 * rain);
+        diffuseColor.rgb = mix(diffuseColor.rgb * vec3(1.38,1.12,.98), dustColor,
+          clamp(bank + drift, .0, 1.) * (1. - .62 * parkingWeather.a));
+      `);
+    };
+  }
+  material.customProgramCacheKey = () => desert ? "desert-asphalt-v1" : "parking-asphalt-world-weather-v9";
   material.userData.procedural = true;
-  sharedMaterial = material;
+  if (desert) desertMaterial = material;
+  else sharedMaterial = material;
   return material;
 }
 
@@ -394,6 +524,8 @@ export function getParkingPaintMaterial(variant: ParkingPaintVariant = "spot") {
   material.name = `parking-weathered-paint-${variant}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uParkingWeather = { value: weather };
+    shader.uniforms.uParkingRain = parkingRain;
+    shader.uniforms.uRoofMask = roofMask;
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vParkingWorldXZ;")
       .replace(
@@ -432,7 +564,9 @@ export function getParkingPaintMaterial(variant: ParkingPaintVariant = "spot") {
         float paintWetField = paintWeather.g + (paintShoreNoise - 0.5) * 0.15 - paintWeather.b * 0.05;
         float paintDamp = smoothstep(0.26, 0.62, paintWetField) * ${PARKING_ASPHALT.dampStrength.toFixed(2)};
         float paintSoak = smoothstep(0.62, 0.78, paintWetField) * ${PARKING_ASPHALT.dampStrength.toFixed(2)};
-        float paintPuddle = smoothstep(0.76, 0.85, paintWetField) * ${PARKING_ASPHALT.puddleStrength.toFixed(2)};
+        float paintPuddle = 0.0;
+        float rain = parkingRainAt(vParkingWorldXZ);
+        parkingWaterFilm(rain, paintWetField, paintDamp, paintSoak, paintPuddle);
 
         diffuseColor.rgb *= 1.0 - paintDamp * 0.18 - paintSoak * 0.16;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.68, 0.74, 0.80), paintPuddle * 0.5);
@@ -447,6 +581,11 @@ export function getParkingPaintMaterial(variant: ParkingPaintVariant = "spot") {
       `,
       )
       .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        normal = parkingRainNormal(normal, vParkingWorldXZ, rain * paintPuddle, length(vViewPosition));`,
+      )
+      .replace(
         "#include <lights_fragment_maps>",
         `#include <lights_fragment_maps>
         float paintNdotV = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
@@ -459,10 +598,13 @@ export function getParkingPaintMaterial(variant: ParkingPaintVariant = "spot") {
           + paintPuddle * (2.0 + paintFres4 * 1.0);
         radiance = clamp(radiance, vec3(0.0), vec3(16.0)) * paintEnvBoost;
         radiance = radiance / (vec3(1.0) + radiance * 0.36);
+        #ifdef USE_FOG
+          radiance += fogColor * rain * (0.12 + paintPuddle * 0.48);
+        #endif
       `,
       );
   };
-  material.customProgramCacheKey = () => `parking-paint-world-weather-v4-${variant}`;
+  material.customProgramCacheKey = () => `parking-paint-world-weather-v6-${variant}`;
   material.userData.procedural = true;
   sharedPaintMaterials.set(variant, material);
   return material;

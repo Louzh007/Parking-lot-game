@@ -1,3 +1,4 @@
+import { useDrivingEnvironment } from "../config/drivingEnvironment";
 import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
@@ -583,30 +584,14 @@ function ApocalypticWindParticles() {
   );
 }
 
-// 雾效组件
-function FogEffect({ mode }: { mode: ParticleSceneMode }) {
-  const fogColor = mode === "game" ? "#201e1c" : "#323438";
-  return (
-    <fog
-      attach="fog"
-      args={[fogColor, FOG_NEAR, FOG_FAR]} // 颜色，近距离，远距离
-    />
-  );
-}
-
-type HuangjingProps = {
-  /** 游戏停车场：焦土掠风灰烬与拉长余烬火丝 */
-  isGameMode?: boolean;
-};
-
-export default function Huangjing({ isGameMode = false }: HuangjingProps) {
-  const mode: ParticleSceneMode = isGameMode ? "game" : "showroom";
-
+// 游戏的雾与天空由关卡内的 DrivingAtmosphere 统一管理。
+export default function Huangjing({ isGameMode = false }: { isGameMode?: boolean }) {
+  const showEmbers = useDrivingEnvironment(s => s.period === "dusk" && !s.rain);
+  if (isGameMode) return showEmbers ? <ApocalypticWindParticles /> : null;
   return (
     <>
-      <FogEffect mode={mode} />
-
-      {isGameMode ? <ApocalypticWindParticles /> : <ShowroomParticles />}
+      <fog attach="fog" args={["#323438", FOG_NEAR, FOG_FAR]} />
+      <ShowroomParticles />
     </>
   );
 }

@@ -1,4 +1,7 @@
-.game-mode { --game-hud-top: clamp(24px, 4.12vh, 43px); }
+.game-mode {
+  --game-hud-top: clamp(24px, 4.12vh, 43px);
+  --game-hud-bottom: clamp(48px, 5.4vh, 58px);
+}
 .game-hud-heading {
   position: fixed;
   top: var(--game-hud-top, 43px);
@@ -74,7 +77,7 @@
 .game-mode .app-logo { left: clamp(24px, 4.27vw, 82px) !important; top: var(--game-hud-top) !important; gap: clamp(14px, 1.3vw, 25px) !important; height: 39px; }
 .game-mode .app-logo > img { width: clamp(32px, 2.083vw, 40px) !important; height: clamp(32px, 2.135vw, 41px) !important; }
 .game-mode .app-logo > span { font-size: clamp(20px, 1.458vw, 28px) !important; font-weight: 500 !important; letter-spacing: 0 !important; }
-.game-mode #Control_f_game { left: clamp(28px, 5.2vw, 100px); bottom: clamp(48px, 5.4vh, 58px); }
+.game-mode #Control_f_game { left: clamp(28px, 5.2vw, 100px); bottom: var(--game-hud-bottom); }
 .game-mode .game-key-wrapper { width: clamp(40px, 2.45vw, 47px); height: clamp(40px, 2.45vw, 47px); }
 .game-mode .game-key-wrapper--space { width: clamp(92px, 5.4vw, 104px); min-width: clamp(92px, 5.4vw, 104px); margin-left: clamp(8px, 0.55vw, 10px); }
 .game-mode .wasd-stack, .game-mode .wasd-row { gap: clamp(6px, .42vw, 8px); }
@@ -840,4 +843,87 @@
     padding: 0 12px 0 9px;
     font-size: 12px;
   }
+}
+
+.district-title, .district-status, .district-hide { display: none; }
+@media (min-width: 960px) and (pointer: fine) {
+  .minimal-hud :is(.game-toolbar,.game-hud-stats,.game-hud-heading,.app-logo,.game-speed-meter,#Control_f_game) {
+    display: none;
+  }
+  .minimal-hud .district-title, .minimal-hud .district-status, .district-hide {
+    display: flex;
+    position: fixed;
+    z-index: 1601;
+    background: linear-gradient(145deg, rgba(25,24,22,.9), rgba(14,15,16,.75));
+    backdrop-filter: blur(8px);
+    border: 1px solid #fffae53b;
+    border-radius: 9px;
+    box-shadow: 0 3px 13px #0604004f;
+    color: #f8f6ef;
+    font: 600 clamp(14px,1.06vw,20px)/1.32 "PingFang SC", sans-serif;
+    font-variant-numeric: tabular-nums;
+    top: 18px;
+  }
+  .minimal-hud .district-title {
+    left: 20px;
+    padding: 10px 17px 11px;
+    flex-direction: column;
+    gap: 3px;
+    pointer-events: none;
+  }
+  .district-title strong { color: #ffa25b; font-size: 1.46em; letter-spacing: .035em; }
+  .district-title span { color: #dedbd5; font-size: .88em; }
+  .minimal-hud .district-status { right: 20px; align-items: center; }
+  .district-status span { padding: 0 15px; border-right: 1px solid #fff4; }
+  .district-status button { display: grid; place-items: center; height: 44px; width: 47px; }
+  .district-status .is-urgent { color: #ff9454; }
+  .district-hide { left: 50%; transform: translateX(-50%); top: calc(var(--game-hud-top) + 51px); padding: 6px 14px; font-size: 13px; }
+  .district-status button, .district-hide { color: #fff; cursor: pointer; }
+  .district-status button:hover, .district-hide:hover { color: #ffb770; }
+  .minimal-hud .district-hide { display: none; }
+}
+
+@media (min-width: 960px) {
+  .game-mode[data-cockpit] .game-hud-stats {
+    bottom: 20px;
+    background: rgba(9, 12, 16, .72);
+    border: 1px solid #ffffff24;
+    border-radius: 24px;
+    padding: 6px 18px;
+    gap: 22px;
+    font-size: 14px;
+  }
+}
+
+@media (min-width: 1120px) {
+  .game-mode[data-cockpit] .game-hud-stats { bottom: var(--game-hud-bottom); }
+  .game-mode[data-cockpit] .game-speed-meter {
+    /* 补偿 SVG 外框底部留白，让可见边缘与操控键对齐。 */
+    bottom: calc(var(--game-hud-bottom) - 5px);
+  }
+}
+
+.challenge-notice, .coast-skip {
+  position: absolute;
+  z-index: 1050;
+  color: #fff8ed;
+  background: rgb(19 21 25 / 88%);
+  border: 1px solid #fff3;
+  border-radius: 9px;
+  padding: 10px 17px;
+  font: 600 clamp(13px, 1vw, 16px)/1.45 system-ui, sans-serif;
+  box-shadow: 0 3px 16px #0002;
+}
+.challenge-notice {
+  left: 50%;
+  bottom: 13%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  border-left: 3px solid #ffae56;
+}
+.coast-skip { bottom: 5%; right: 4%; cursor: pointer; }
+.coast-skip:hover { color: #ffae56; }
+@media (max-width: 800px) {
+  .challenge-notice { bottom: 28%; }
 }

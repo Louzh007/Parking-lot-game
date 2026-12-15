@@ -70,12 +70,14 @@ function preloadIntroImages() {
 
 type Props = {
   active: boolean;
+  ready?: boolean;
   /** 左右过场图完全合拢并遮住画面后回调，用于错峰挂载重型 3D 游戏场景 */
   onCovered?: () => void;
   onComplete: () => void;
 };
 
-export function GameStartIntro({ active, onCovered, onComplete }: Props) {
+export function GameStartIntro({ active, ready = true, onCovered, onComplete }: Props) {
+  const [held, setHeld] = useState(false);
   const [phase, setPhase] = useState<IntroPhase>("idle");
   const onCoveredRef = useRef(onCovered);
   const onCompleteRef = useRef(onComplete);
@@ -91,6 +93,7 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
   useEffect(() => {
     if (!active) {
       setPhase("idle");
+      setHeld(false);
       return;
     }
 
@@ -112,28 +115,7 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
           }, COVERED_MS),
         );
 
-        // 2. 停留展示后左右图加速滑出
-        const exitAt = COVERED_MS + HOLD_MS;
-        timers.push(
-          window.setTimeout(() => {
-            setPhase("exiting");
-          }, exitAt),
-        );
-
-        // 3. 左右图接近滑出时蒙版平滑淡出，无缝露出已就绪的 3D 停车场
-        const fadeAt = exitAt + MASK_FADE_START_OFFSET;
-        timers.push(
-          window.setTimeout(() => {
-            setPhase("fading");
-          }, fadeAt),
-        );
-
-        // 4. 蒙版彻底淡出完毕再卸载，避免原先提前截断导致闪切
-        timers.push(
-          window.setTimeout(() => {
-            onCompleteRef.current();
-          }, fadeAt + MASK_FADE_MS + 30),
-        );
+        timers.push(window.setTimeout(() => setHeld(true), COVERED_MS + HOLD_MS));
       });
     });
 
@@ -144,6 +126,19 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
     };
   }, [active]);
 
+  // 在第一帧完成后再露出关卡，避免慢设备加载期间倒计时已经开始。
+  useEffect(() => {
+    if (!active || !held || !ready) return;
+    setPhase("exiting");
+    const fade = window.setTimeout(() => setPhase("fading"), MASK_FADE_START_OFFSET);
+    const done = window.setTimeout(() => onCompleteRef.current(),
+      MASK_FADE_START_OFFSET + MASK_FADE_MS + 30);
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(done);
+    };
+  }, [active, held, ready]);
+
   if (!active || phase === "idle") return null;
 
   const isAtCenter = phase === "shown";
@@ -152,10 +147,10 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
 
   const artDuration = isExiting ? SLIDE_OUT_MS : SLIDE_IN_MS;
   const artEasing = isExiting ? EASE_OUT_SNAP : EASE_IN_SMOOTH;
-  const artTransition =
+  const artTransition = (delay = 0) =>
     phase === "entering"
       ? "none"
-      : `transform ${artDuration}ms ${artEasing}, opacity ${Math.round(artDuration * 0.85)}ms ease`;
+      : `transform ${artDuration}ms ${artEasing} ${delay}ms, opacity ${Math.round(artDuration * 0.85)}ms ease ${delay}ms`;
 
   const maskStyle: CSSProperties = {
     ...maskBase,
@@ -172,7 +167,7 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
       ? "translate3d(0, 0, 0) scale(1)"
       : "translate3d(-105vw, 24vh, 0) scale(0.92)",
     opacity: isAtCenter ? 1 : 0,
-    transition: artTransition,
+    transition: artTransition(),
   };
 
   const rightArt: CSSProperties = {
@@ -181,13 +176,18 @@ export function GameStartIntro({ active, onCovered, onComplete }: Props) {
       ? "translate3d(0, 0, 0) scale(1)"
       : "translate3d(105vw, -24vh, 0) scale(0.92)",
     opacity: isAtCenter ? 1 : 0,
-    transition: artTransition,
-    transitionDelay: phase === "entering" ? "0ms" : `${STAGGER_MS}ms`,
+    transition: artTransition(STAGGER_MS),
   };
 
   return (
     <div style={root} aria-hidden>
       <div style={maskStyle} />
+      {held && !ready && (
+        <span role="status" style={{ position: "absolute", bottom: "8%", width: "100%",
+          textAlign: "center", zIndex: 1, fontSize: 14, color: "#ffe1ba", letterSpacing: 3 }}>
+          正在加载停车场…
+        </span>
+      )}
       <div style={stage}>
         <img
           src={IMG_LEFT}

@@ -2,6 +2,7 @@ import {
   Bloom,
   EffectComposer,
   ToneMapping,
+  Vignette,
   wrapEffect,
 } from "@react-three/postprocessing";
 import { BlendFunction, BloomEffect as PostprocessingBloom } from "postprocessing";
@@ -29,6 +30,7 @@ export function BloomEffect({ isGameMode }: { isGameMode: boolean }) {
     <EffectComposer multisampling={4}>
       <SceneBloom intensity={0.75} mipmapBlur luminanceThreshold={7} />
       <ToneMapping />
+      <Vignette offset={.32} darkness={isGameMode ? .41 : 0} />
     </EffectComposer>
   );
 }

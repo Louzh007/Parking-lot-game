@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { VEHICLES } from "../../config/vehicles";
 import { VehiclePaintPicker } from "./VehiclePaintPicker";
 import { VEHICLE_PREVIEWS } from "./vehiclePreviews";
+import { type LevelPicker, DrivingEnvironmentIcon, DrivingEnvironmentPanel } from "./DrivingEnvironmentPanel";
 import "./game-settings.css";
 
 interface GameToolbarProps {
+  levelPicker?: LevelPicker;
   currentModel: string;
   onSelectModel: (model: string) => void;
   onExit: () => void;
@@ -14,21 +16,26 @@ interface GameToolbarProps {
   onToggleCamera?: () => void;
 }
 
-export default function GameToolbar({ currentModel, onSelectModel, onExit, exitLabel, onOpenEditor, cameraMode = "orbit", onToggleCamera }: GameToolbarProps) {
-  const [isOpen, setIsOpen] = useState(false);
+export default function GameToolbar({ levelPicker, currentModel, onSelectModel, onExit, exitLabel, onOpenEditor, cameraMode = "orbit", onToggleCamera }: GameToolbarProps) {
+  const [panel, setPanel] = useState<"environment" | "vehicle" | null>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
+  const environmentId = useId();
+  const environmentRef = useRef<HTMLDivElement>(null);
+  const environmentButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!panel) return;
+    const container = panel === "environment" ? environmentRef : settingsRef;
+    const trigger = panel === "environment" ? environmentButton : triggerRef;
     const dismissOutside = (event: PointerEvent) => {
-      if (!settingsRef.current?.contains(event.target as Node)) setIsOpen(false);
+      if (!container.current?.contains(event.target as Node)) setPanel(null);
     };
     const dismissEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsOpen(false);
-        triggerRef.current?.focus();
+        setPanel(null);
+        trigger.current?.focus();
       }
     };
     document.addEventListener("pointerdown", dismissOutside);
@@ -37,12 +44,17 @@ export default function GameToolbar({ currentModel, onSelectModel, onExit, exitL
       document.removeEventListener("pointerdown", dismissOutside);
       document.removeEventListener("keydown", dismissEscape);
     };
-  }, [isOpen]);
+  }, [panel]);
 
   return (
     <nav className="game-toolbar" aria-label="游戏操作" onKeyDown={(event) => {
       // Space can activate a focused button without also triggering a jump.
-      if ([" ", "w", "a", "s", "d"].includes(event.key.toLowerCase())) event.stopPropagation();
+      if (event.key === " ") event.stopPropagation();
+      // Resume driving directly after a selection, without requiring a canvas click.
+      if (["w", "a", "s", "d"].includes(event.key.toLowerCase())) {
+        setPanel(null);
+        if (event.target instanceof HTMLElement) event.target.blur();
+      }
     }}>
       <button type="button" className="game-toolbar-button" onClick={onExit} aria-label={exitLabel} title={exitLabel}>
         <img src="/image/arrow-left-s-line.svg" alt="" /><span>返回</span>
@@ -81,13 +93,24 @@ export default function GameToolbar({ currentModel, onSelectModel, onExit, exitL
           <span className="game-toolbar-divider" aria-hidden="true" />
         </>
       )}
-      <div className="game-toolbar-settings" ref={settingsRef} onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsOpen(false);
+      <div className="game-toolbar-settings game-toolbar-environment" ref={environmentRef} onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPanel(null);
       }}>
-        <button ref={triggerRef} type="button" className="game-toolbar-button" onClick={() => setIsOpen((open) => !open)} aria-expanded={isOpen} aria-controls={panelId}>
+        <button ref={environmentButton} type="button" className="game-toolbar-button" aria-label="环境" title="环境"
+          onClick={() => setPanel(panel === "environment" ? null : "environment")}
+          aria-expanded={panel === "environment"} aria-controls={environmentId}>
+          <DrivingEnvironmentIcon /><span>环境</span>
+        </button>
+        {panel === "environment" && <DrivingEnvironmentPanel id={environmentId} levelPicker={levelPicker} />}
+      </div>
+      <span className="game-toolbar-divider" aria-hidden="true" />
+      <div className="game-toolbar-settings" ref={settingsRef} onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPanel(null);
+      }}>
+        <button ref={triggerRef} type="button" className="game-toolbar-button" aria-label="设置" title="设置" onClick={() => setPanel(panel === "vehicle" ? null : "vehicle")} aria-expanded={panel === "vehicle"} aria-controls={panelId}>
           <img src="/image/settings-line.svg" alt="" /><span>设置</span>
         </button>
-        {isOpen && (
+        {panel === "vehicle" && (
           <section id={panelId} className="game-settings-panel" aria-label="车辆设置">
             <div className="game-settings-section">
               <h2><img src="/image/paint-brush-fill.svg" alt="" />车漆选择</h2>
