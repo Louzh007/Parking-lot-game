@@ -148,28 +148,38 @@
     max-height: calc(100dvh - var(--game-hud-top, 43px) - 118px);
   }
 }
-@media (max-width: 700px) {
-  .game-toolbar { right: 16px; height: 36px; gap: 2px; padding: 3px 4px; }
-  .game-toolbar-divider { margin: 0 2px; height: 12px; }
-  .game-toolbar-button { height: 28px; padding: 0 9px; gap: 4px; font-size: 12px; }
-  .game-toolbar-button > span { letter-spacing: 0; }
-  .game-toolbar-button img { width: 15px; height: 15px; }
-  .game-toolbar-button--camera > svg { width: 16px; height: 16px; }
-  .game-toolbar-button--camera > span, .game-toolbar-button--camera > kbd { display: none; }
-}
-@media (max-width: 420px) {
-  .game-toolbar-button { padding: 0 7px; gap: 3px; }
-  .game-toolbar-divider { margin: 0 1px; }
-}
 @media (prefers-reduced-motion: reduce) { .game-toolbar-button, .game-toolbar-divider, .game-settings-models .game-settings-model-hover { transition: none; } }
 
 /* 驾驶环境面板以整条工具栏为锚点，窄屏下也不会溢出左侧。 */
 .game-toolbar-environment { position: static; }
-.game-level-choice { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: #fff; }
-.game-level-choice select { color-scheme: dark; color: #ffda9f; background: #ffffff12; border: 1px solid #ffffff29; border-radius: 7px; padding: 6px 10px; font: inherit; cursor: pointer; }
+.game-level-choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: #fff;
+}
+.game-level-choice select {
+  appearance: none;
+  color-scheme: dark;
+  color: #ffda9f;
+  background: #ffffff12;
+  border: 1px solid #ffffff29;
+  border-radius: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 32px 6px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.game-level-choice > svg { position: absolute; right: 10px; color: #ffda9f; pointer-events: none; }
+.game-level-choice select:hover { border-color: #ffd18c80; }
+.game-level-choice select:focus-visible { outline: 2px solid #ffd18c; outline-offset: 2px; }
 .game-level-choice option { background: #252525; }
 .game-environment-panel {
-  width: 304px;
+  width: 320px;
   padding: 16px;
   gap: 14px;
   overscroll-behavior: contain;
@@ -228,12 +238,35 @@
 @media (min-width: 1051px) and (max-width: 1160px) {
   .game-toolbar-button--camera > span { display: none; }
 }
-@media (max-width: 510px) {
-  .game-toolbar-button--custom > span,
-  .game-toolbar-settings .game-toolbar-button > span { display: none; }
-}
-@media (max-width: 370px) {
-  .game-toolbar { gap: 0; }
-  .game-toolbar-button > span { display: none; }
+@media (max-width: 740px), (max-height: 540px) and (max-width: 1100px), (pointer: coarse) and (max-width: 1100px) {
+  .game-toolbar {
+    top: var(--game-hud-top);
+    right: var(--hud-right);
+    gap: 0;
+    height: 44px;
+    padding: 0 2px;
+  }
+  .game-toolbar-button { width: clamp(39px, 12vw, 44px); height: 44px; padding: 0; }
+  .game-toolbar-button img, .game-toolbar-button svg { width: 19px; height: 19px; }
+  .game-toolbar-button > span, .game-toolbar-button > kbd { display: none; }
   .game-toolbar-divider { margin: 0; }
+  .game-toolbar-settings { position: static; }
+  .game-settings-panel {
+    top: calc(100% + 8px);
+    width: 304px;
+    max-width: calc(100vw - var(--hud-left) - var(--hud-right));
+    max-height: calc(100dvh - var(--game-hud-top) - 62px - var(--safe-bottom, 0px));
+    overscroll-behavior: contain;
+    background: rgb(14 13 15 / 88%);
+  }
+  .game-settings-panel > * { flex-shrink: 0; }
+  .game-environment-panel { width: 344px; }
+  .game-level-choice select { font-size: 16px; min-height: 40px; }
+  .game-settings-panel .vehicle-paint-options { justify-content: flex-start; }
+  .game-settings-panel .vehicle-paint-option { width: 38px; height: 40px; }
+  .game-settings-panel .vehicle-paint-option span { width: 23px; height: 23px; }
+}
+@media (max-width: 363px) {
+  .game-level-choice { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .game-level-choice > svg { bottom: 11px; }
 }

@@ -162,7 +162,10 @@ function WireFence({ layout }: { layout: FenceLayout }) {
   );
 }
 
-function RoadRails({ layout, steel }: { layout: FenceLayout; steel: boolean }) {
+type RailStyle = boolean | "steel" | "coast";
+
+function RoadRails({ layout, style }: { layout: FenceLayout; style: RailStyle }) {
+  const steel = style === "steel";
   const geometry = useMemo(() => {
     const pieces: THREE.BufferGeometry[] = [];
     for (const { start, end } of layout.runs) {
@@ -177,6 +180,24 @@ function RoadRails({ layout, steel }: { layout: FenceLayout; steel: boolean }) {
         for (let i=0;i<colors.length;i+=3) tint.toArray(colors,i);
         g.setAttribute("color", new THREE.BufferAttribute(colors,3));
         pieces.push(g);
+      }
+      if (style === "coast") {
+        // 海岸步道式烤漆护栏。立柱缩进半个底座，使两个端头不突出碰撞范围。
+        const h = layout.height, inset = .06, span = length - 2*inset;
+        const ivory = "#fff3d9", vermilion = "#b8442e", iron = "#394746";
+        for (const y of [.16, h-.09]) bar(.5,y,span,.054,.064,ivory);
+        for (let i=0; i<=count; i++) {
+          const t = (inset + span*i/count)/length;
+          bar(t,.046,.12,.092,.12,iron);
+          bar(t,h/2,.076,h-.04,.076,vermilion);
+          bar(t,h-.015,.096,.03,.096,iron);
+          bar(t,h-.071,.049,.049,.086,i===0 || i===count ? "#ffb634" : ivory);
+          if (i===count) break;
+          for (let k=1; k<6; k++) {
+            bar(t+span*k/(6*count*length), (h+.07)/2,.022,h-.25,.022,ivory);
+          }
+        }
+        continue;
       }
       if (steel) {
         bar(.5,.06,length,.12,.16,"#948f89");
@@ -200,16 +221,16 @@ function RoadRails({ layout, steel }: { layout: FenceLayout; steel: boolean }) {
     const merged = mergeGeometries(pieces)!;
     pieces.forEach(p => p.dispose());
     return merged;
-  }, [layout, steel]);
+  }, [layout, steel, style]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   return <mesh geometry={geometry} receiveShadow castShadow><meshStandardMaterial vertexColors roughness={steel ? .48 : .88} metalness={steel ? .42 : 0} /></mesh>;
 }
 
-function FenceAssembly({ layout, rails }: { layout: FenceLayout; rails?: boolean | "steel" }) {
+function FenceAssembly({ layout, rails }: { layout: FenceLayout; rails?: RailStyle }) {
   const { rapier } = useRapier();
   return (
     <group>
-      {rails ? <RoadRails layout={layout} steel={rails === "steel"} /> : <WireFence layout={layout} />}
+      {rails ? <RoadRails layout={layout} style={rails} /> : <WireFence layout={layout} />}
       <RigidBody type="fixed" colliders={false} activeCollisionTypes={rapier.ActiveCollisionTypes.ALL}
         userData={{ type: "parking-structure", part: "fence" }}>
         {layout.runs.map((run, index) => {
@@ -242,7 +263,7 @@ export function ParkingFenceSection({
   rotationY?: number;
   length: number;
   height?: number;
-  rails?: boolean | "steel";
+  rails?: RailStyle;
 }) {
   const layout = useMemo(() => buildFenceSectionLayout(length, height), [length, height]);
   return <group name="parking-fence-section" position={position} rotation={[0, rotationY, 0]}>

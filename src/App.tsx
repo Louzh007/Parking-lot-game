@@ -1,3 +1,4 @@
+import { preloadLevel, preloadVehicle } from "./components/parking/levelAssets";
 import DeckNotice from "./components/ui/DeckNotice";
 import { BREACH_SECONDS } from "./config/coastBreach";
 import { enterSceneWeather, useDrivingEnvironment } from "./config/drivingEnvironment";
@@ -13,14 +14,14 @@ import { Lights } from "./components/Lights";
 
 // 导入拆分的UI组件
 import Logo from "./components/ui/Logo";
-import ControlButtons from "./components/ui/ControlButtons"; // 展示版控制按钮
-import ControlButtonsGame from "./components/ui/ControlButtonsGame"; // 新增：游戏版控制按钮
+import ControlButtons from "./components/ui/ControlButtons";
 import ModelSelector from "./components/ui/ModelSelector";
 import LoadingScreen from "./components/ui/LoadingScreen";
 import SpeedMeter from "./components/ui/SpeedMeter";
 import GameSpeedMeter from "./components/ui/GameSpeedMeter";
 import { ZhuanchangVideo } from "./components/ui/zhuanchangVideo";
 import { UI } from "./components/ui";
+import { DrivingResolution } from "./components/DrivingResolution";
 import { BloomEffect } from "./components/BloomEffect";
 import {
   runtimeVehicleState,
@@ -29,8 +30,18 @@ import {
   useInputStore,
 } from "./components/state";
 import Huangjing from "./components/huangjing";
+import { LevelLoading } from "./components/ui/LevelLoading";
+import { prepareIntroArt } from "./components/ui/introArt";
 import { GameStartIntro } from "./components/ui/GameStartIntro";
 import { GAME_LEVELS } from "./config/gameLevels";
+import {
+  loadLevelProgress,
+  recordLevelWin,
+  subscribeLevelProgress,
+  type LevelProgressMap,
+  type WinStarSummary,
+} from "./config/levelProgress";
+import { evaluateWin, updateCockpitPhase, type CockpitPhase } from "./config/gameScoring";
 import { useMusicController } from "./audio/useMusicController";
 import {
   customMapToGameLevel,
@@ -63,14 +74,36 @@ const preloadGameChunks = () => {
  */
 const UNLOCK_ALL_LEVELS_FOR_TEST = true;
 
+const compactScreen = window.matchMedia(
+  "(max-width: 740px), (max-height: 540px) and (max-width: 1100px), (pointer: coarse) and (max-width: 1100px)",
+);
+
 function App() {
+  const [compact, setCompact] = useState(compactScreen.matches);
+  useEffect(() => {
+    const sync = () => setCompact(compactScreen.matches);
+    compactScreen.addEventListener("change", sync);
+    return () => compactScreen.removeEventListener("change", sync);
+  }, []);
+
+
   // 1. 全局状态管理（对应原JS的全局变量）
-  const [currentModel, setCurrentModel] = useState("xiaomi su7-action3"); // 当前模型
+  const [showroomModel, setShowroomModel] = useState("xiaomi su7-action3");
+  const [levelModel, setLevelModel] = useState<string>();
+  const [levelPaints, setLevelPaints] = useState<Record<string, string>>({});
 
   const [isGameMode, setIsGameMode] = useState(false); // 是否游戏模式（控制 Car 组件 vs GameCar 组件）
   const [drivingCameraMode, setDrivingCameraMode] = useState<DrivingCameraMode>("orbit");
-  const [sceneReady, setSceneReady] = useState(false);
-  const [gameIntroActive, setGameIntroActive] = useState(false);
+  const drivingCameraModeRef = useRef<DrivingCameraMode>("orbit");
+  const cockpitPhase = useRef<CockpitPhase>("starting");
+  const [gameDprLimit, setGameDprLimit] = useState(1.5);
+  const [readySession, setReadySession] = useState(-1);
+  const [transition, setTransition] = useState<"entry" | "switch" | "intro" | null>(null);
+  const gameIntroActive = transition === "intro";
+  const loadingLevel = transition === "entry" || transition === "switch";
+  const finishLoading = useCallback(() => {
+    setTransition(phase => phase === "entry" ? "intro" : null);
+  }, []);
   const [isLevelEditorOpen, setIsLevelEditorOpen] = useState(false);
   const [editorBackDestination, setEditorBackDestination] = useState<
     "showroom" | "official-game"
@@ -98,14 +131,43 @@ function App() {
   const [health, setHealth] = useState(100); // 车辆健康度
 
   // --- 游戏逻辑相关状态 ---
-  const [levelIndex, setLevelIndex] = useState(0);
-  const [maxUnlockedLevelIndex, setMaxUnlockedLevelIndex] = useState(
-    UNLOCK_ALL_LEVELS_FOR_TEST ? GAME_LEVELS.length - 1 : 0,
+  const [levelProgress, setLevelProgress] = useState<LevelProgressMap>(() =>
+    loadLevelProgress(),
   );
+  const levelProgressRef = useRef<LevelProgressMap>(levelProgress);
+  useEffect(() => subscribeLevelProgress(
+    () => levelProgressRef.current,
+    (nextMap) => {
+      levelProgressRef.current = nextMap;
+      setLevelProgress(nextMap);
+    },
+  ), []);
+  const [levelIndex, setLevelIndex] = useState(0);
+  const maxUnlockedLevelIndex = useMemo(() => {
+    if (UNLOCK_ALL_LEVELS_FOR_TEST) return GAME_LEVELS.length - 1;
+    let highestUnlocked = 0;
+    for (let i = 0; i < GAME_LEVELS.length; i++) {
+      if (levelProgress[GAME_LEVELS[i].id]?.passed) {
+        highestUnlocked = Math.min(GAME_LEVELS.length - 1, i + 1);
+      }
+    }
+    return highestUnlocked;
+  }, [levelProgress]);
   const [wallet, setWallet] = useState(GAME_LEVELS[0].wallet);
   const [collisionCount, setCollisionCount] = useState(0);
+  const collisionCountRef = useRef(0);
+  const [bonusStarCollected, setBonusStarCollected] = useState(false);
+  const bonusStarCollectedRef = useRef(false);
+  const [winStarSummary, setWinStarSummary] = useState<WinStarSummary | null>(null);
+  const levelIds = useMemo(() => GAME_LEVELS.map((l) => l.id), []);
   const [gameResult, setGameResult] = useState<"win" | "lose" | null>(null);
-  const [flightHit, setFlightHit] = useState(false);
+  const [fatalHit, setFatalHit] = useState<"flightImpact" | "flight" | "hoist" | null>(null);
+  // 只有战机撞击保留 600ms 接触画面，吊物碰撞立即显示结算。
+  useEffect(() => {
+    if (fatalHit !== "flightImpact") return;
+    const timer = window.setTimeout(() => setFatalHit("flight"), 600);
+    return () => window.clearTimeout(timer);
+  }, [fatalHit]);
   const [notice, setNotice] = useState("");
   const [celebrating, setCelebrating] = useState(false);
   useEffect(() => {
@@ -124,6 +186,9 @@ function App() {
   const gameEndedRef = useRef(false);
 
   const currentLevelConfig = customLevelConfig ?? GAME_LEVELS[levelIndex];
+  const preset = isGameMode ? currentLevelConfig.initialVehicle : undefined;
+  const currentModel = preset ? levelModel ?? preset.modelId : showroomModel;
+  const levelPaint = preset ? levelPaints[currentModel] : undefined;
   const theme = isGameMode ? currentLevelConfig.theme : undefined;
   useLayoutEffect(() => {
     if (theme === "coast") return enterSceneWeather("day");
@@ -136,18 +201,30 @@ function App() {
     }
   }, [theme]);
   const isCustomGame = customLevelConfig !== null;
-  const showCockpitFeeds = isGameMode && drivingCameraMode === "cockpit" && !gameIntroActive && !isLoading && !gameResult;
+  const sceneReady = readySession === resetKey;
+  const playing = isGameMode && sceneReady && !transition && !isLoading && !gameResult;
+  const showCockpitFeeds = playing && drivingCameraMode === "cockpit";
   const currentVehicle = getVehicleConfig(currentModel);
 
   // 切换关卡或重置时
   const resetGame = useCallback(
-    (idx = levelIndex) => {
-      const config = customLevelConfig ?? GAME_LEVELS[idx];
+    (config: GameLevel, mode: "entry" | "switch" = "switch") => {
+      preloadLevel(config);
+      const initial = config.initialVehicle;
+      setLevelModel(undefined);
+      setLevelPaints(initial ? { [initial.modelId]: initial.paintId } : {});
+      setTransition(mode);
+      setTargetSpotId("");
       setWallet(config.wallet);
       setCollisionCount(0);
+      collisionCountRef.current = 0;
+      bonusStarCollectedRef.current = false;
+      setBonusStarCollected(false);
+      setWinStarSummary(null);
+      cockpitPhase.current = "starting";
       setGameResult(null);
       setNotice("");
-      setFlightHit(false);
+      setFatalHit(null);
       setCelebrating(false);
       useGameTimerStore.getState().setRemainingTime(config.timeLimitSec);
       useInputStore.getState().resetKeys();
@@ -157,11 +234,11 @@ function App() {
       setHealth(100);
       setResetKey((prev) => prev + 1); // 增加 key 触发重新挂载
     },
-    [customLevelConfig, levelIndex],
+    [],
   );
 
   useEffect(() => {
-    if (!isGameMode || gameIntroActive || gameResult || gameEndedRef.current) return;
+    if (!playing || gameEndedRef.current) return;
 
     const timer = window.setInterval(() => {
       useGameTimerStore.getState().setRemainingTime((prev) => {
@@ -179,47 +256,46 @@ function App() {
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isGameMode, gameIntroActive, gameResult, resetKey]);
+  }, [playing, resetKey]);
 
   // 处理下一关
   const handleNextLevel = () => {
     if (customLevelConfig) {
-      resetGame(levelIndex);
+      resetGame(customLevelConfig);
       return;
     }
     if (levelIndex < GAME_LEVELS.length - 1) {
       const nextIdx = levelIndex + 1;
-      setMaxUnlockedLevelIndex((prev) => Math.max(prev, nextIdx));
       setLevelIndex(nextIdx);
-      resetGame(nextIdx);
+      resetGame(GAME_LEVELS[nextIdx]);
     } else {
       // 最后一关成功后，回到第一关
       setLevelIndex(0);
-      resetGame(0);
+      resetGame(GAME_LEVELS[0]);
     }
   };
 
-  const pendingGameEnterRef = useRef(false);
+  const handleSceneReady = useCallback(async () => {
+    // The HUD is a separate lazy bundle outside the 3D Suspense boundary.
+    await loadGameHUD();
+    setReadySession(previous => Math.max(previous, resetKey));
+  }, [resetKey]);
 
-  const handleIntroCovered = useCallback(() => {
-    if (!pendingGameEnterRef.current) return;
-    pendingGameEnterRef.current = false;
-    setIsGameMode(true);
+  const prepareGame = useCallback(() => {
+    preloadGameChunks();
+    void prepareIntroArt();
   }, []);
 
   const handleEnterOfficialGame = useCallback(() => {
-    if (gameIntroActive) return;
-    preloadGameChunks();
+    if (transition) return;
+    prepareGame();
     setCustomLevelConfig(null);
-    pendingGameEnterRef.current = true;
-    setSceneReady(false);
-    setGameIntroActive(true);
-  }, [gameIntroActive]);
+    resetGame(GAME_LEVELS[levelIndex], "entry");
+    setIsGameMode(true);
+  }, [transition, prepareGame, resetGame, levelIndex]);
 
   useEffect(() => {
-    if (isGameMode) {
-      resetGame();
-    } else {
+    if (!isGameMode) {
       // 切回展厅模式时：
       // 1. 重置相机索引到 0
       useApp.getState().setCurrentCamera(0);
@@ -231,10 +307,16 @@ function App() {
       // 3. 强制触发相机重置
       setResetKey((prev) => prev + 1);
     }
-  }, [isGameMode, resetGame]);
+  }, [isGameMode]);
 
   // 创建父级 Group 的 Ref（用于后续手动控制父级位置）
   const parentGroupRef = useRef<Group>(null);
+
+  const recordContact = useCallback(() => {
+    if (gameEndedRef.current) return;
+    collisionCountRef.current += 1;
+    setCollisionCount(collisionCountRef.current);
+  }, []);
 
   const handleCollision = (damage: number, fatal = false) => {
     if (gameEndedRef.current || gameResult) return;
@@ -242,9 +324,9 @@ function App() {
     setHealth((prev) => Math.max(0, prev - damage));
 
     if (isGameMode) {
-      setCollisionCount((c) => c + 1);
+      recordContact();
       if (fatal) {
-        setFlightHit(true);
+        setFatalHit(theme === "roof" ? "hoist" : "flightImpact");
         gameEndedRef.current = true;
         setGameResult("lose");
         return;
@@ -261,6 +343,12 @@ function App() {
     }
   };
 
+  const handleCollectBonusStar = useCallback(() => {
+    if (gameEndedRef.current || bonusStarCollectedRef.current) return;
+    bonusStarCollectedRef.current = true;
+    setBonusStarCollected(true);
+  }, []);
+
   const handleParked = useCallback(
     (parkedLevelIdx: number) => {
       // 关键修复：确保只有当前活跃关卡的成功回调才有效
@@ -269,14 +357,35 @@ function App() {
         return;
 
       gameEndedRef.current = true;
+      const runFlags = evaluateWin({
+        collisionCount: collisionCountRef.current,
+        hasBonusStar: Boolean(currentLevelConfig.bonusStarPos),
+        collected: bonusStarCollectedRef.current,
+        inCockpit: drivingCameraModeRef.current === "cockpit",
+        cockpitPhase: cockpitPhase.current,
+      });
+
       if (!customLevelConfig) {
-        const unlocked = Math.min(parkedLevelIdx + 1, GAME_LEVELS.length - 1);
-        setMaxUnlockedLevelIndex((prev) => Math.max(prev, unlocked));
+        const levelId = GAME_LEVELS[parkedLevelIdx].id;
+        const { nextMap, summary } = recordLevelWin(
+          levelProgressRef.current,
+          levelId,
+          runFlags,
+        );
+        levelProgressRef.current = nextMap;
+        setLevelProgress(nextMap);
+        setWinStarSummary(summary);
+      } else {
+        setWinStarSummary({
+          merged: { passed: true, ...runFlags },
+          achievedThisRun: runFlags,
+          newlyLit: { noHit: false, bonusStar: false, cockpit: false },
+        });
       }
       if (theme === "coast") setCelebrating(true);
       setGameResult("win");
     },
-    [customLevelConfig, levelIndex, gameResult, theme],
+    [customLevelConfig, currentLevelConfig.bonusStarPos, levelIndex, gameResult, theme],
   );
 
   const handleSelectLevel = useCallback(
@@ -287,7 +396,7 @@ function App() {
       );
       setCustomLevelConfig(null);
       setLevelIndex(safeIndex);
-      resetGame(safeIndex);
+      resetGame(GAME_LEVELS[safeIndex]);
     },
     [maxUnlockedLevelIndex, resetGame],
   );
@@ -296,18 +405,17 @@ function App() {
 
   const handleStartCustomMap = useCallback((map: CustomMap) => {
     preloadGameChunks();
-    setCustomLevelConfig(customMapToGameLevel(map));
+    const level = customMapToGameLevel(map);
+    preloadVehicle(getVehicleConfig(showroomModel));
+    resetGame(level, "entry");
+    setCustomLevelConfig(level);
     setEditorBackDestination("showroom");
     setIsLevelEditorOpen(false);
-    pendingGameEnterRef.current = false;
     setIsGameMode(true);
-    setSceneReady(false);
-    setGameIntroActive(true);
-  }, []);
+  }, [showroomModel, resetGame]);
 
   const handleExitGame = useCallback(() => {
-    pendingGameEnterRef.current = false;
-    setGameIntroActive(false);
+    setTransition(null);
     setIsGameMode(false);
     if (customLevelConfig) {
       setEditorBackDestination("showroom");
@@ -319,16 +427,22 @@ function App() {
     setIsLevelEditorOpen(false);
     if (editorBackDestination === "official-game") {
       setCustomLevelConfig(null);
+      resetGame(GAME_LEVELS[levelIndex]);
       setIsGameMode(true);
     }
-  }, [editorBackDestination]);
+  }, [editorBackDestination, levelIndex, resetGame]);
 
   const toggleDrivingCamera = useCallback(() => {
-    setDrivingCameraMode((mode) => mode === "orbit" ? "cockpit" : "orbit");
+    const nextMode: DrivingCameraMode =
+      drivingCameraModeRef.current === "orbit" ? "cockpit" : "orbit";
+    drivingCameraModeRef.current = nextMode;
+    setDrivingCameraMode(nextMode);
+
+    cockpitPhase.current = updateCockpitPhase(cockpitPhase.current, nextMode === "cockpit", false);
   }, []);
 
   useEffect(() => {
-    if (!isGameMode || isLevelEditorOpen || gameResult || gameIntroActive || isLoading) return;
+    if (!playing || isLevelEditorOpen) return;
     const switchView = (event: KeyboardEvent) => {
       const target = event.target;
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -340,13 +454,13 @@ function App() {
     };
     window.addEventListener("keydown", switchView);
     return () => window.removeEventListener("keydown", switchView);
-  }, [isGameMode, isLevelEditorOpen, gameResult, gameIntroActive, isLoading, toggleDrivingCamera, drivingCameraMode]);
+  }, [playing, isLevelEditorOpen, toggleDrivingCamera, drivingCameraMode]);
 
   useMusicController({
     isGameMode,
     wheelSpeedRef,
     gameResult: celebrating ? null : gameResult,
-    isLoading,
+    isLoading: isLoading || loadingLevel,
     gameSessionKey: resetKey,
     model: currentModel,
     carRef: gameCarVisualRef,
@@ -364,7 +478,7 @@ function App() {
           <div
             style={{
               width: "100vw",
-              height: "100vh",
+              height: "100%",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -390,19 +504,19 @@ function App() {
 
   return (
     <div
+      data-compact={compact || undefined}
       data-cockpit={showCockpitFeeds || undefined}
       className={isGameMode ? "game-mode" : "showroom-mode"}
       style={{
         width: "100vw",
-        height: "100vh",
+        height: "100%",
         position: "relative",
         overflow: "hidden",
       }}
     >
       <Canvas
-        dpr={[1, 1.5]} // 限制高分屏渲染倍率上限，显著降低后处理像素填充压力
+        dpr={[1, isGameMode ? gameDprLimit : 1.5]}
         shadows
-        performance={{ min: 0.5 }} // 设置性能阈值
       >
         <color
           attach="background"
@@ -413,12 +527,15 @@ function App() {
           <Suspense fallback={null}>
             <GamePhysicsScene
               key={resetKey}
-              running={!gameResult && !gameIntroActive && !isLoading}
+              running={playing}
               celebrating={celebrating}
               onNotice={setNotice}
               currentModel={currentModel}
+              paintId={levelPaint}
               currentVehicle={currentVehicle}
               drivingCameraMode={drivingCameraMode}
+              cockpitPhase={cockpitPhase}
+              bonusStarCollected={bonusStarCollected}
               isSpaceJumpEnabled={isSpaceJumpEnabled}
               health={health}
               resetKey={resetKey}
@@ -432,12 +549,14 @@ function App() {
               gameCarVisualRef={gameCarVisualRef}
               wheelSpeedRef={wheelSpeedRef}
               mirrorViewports={mirrorViewports}
-              onSceneReady={() => setSceneReady(true)}
+              onSceneReady={handleSceneReady}
               onCollision={handleCollision}
+              onScrape={recordContact}
               onSyncWheelSpeed={syncWheelSpeed}
               onExitGame={handleExitGame}
               onParked={handleParked}
               onInitTarget={(id) => setTargetSpotId(id)}
+              onCollectBonusStar={handleCollectBonusStar}
             />
           </Suspense>
         ) : (
@@ -459,6 +578,8 @@ function App() {
         <group ref={parentGroupRef} />
         <Lights isGameMode={isGameMode} theme={isGameMode ? currentLevelConfig.theme : undefined} />
         <BloomEffect isGameMode={isGameMode} />
+        {playing &&
+          <DrivingResolution onLimit={setGameDprLimit} />}
         {theme !== "carrier" && theme !== "iceland" && theme !== "garage" && <Huangjing isGameMode={isGameMode} />}
       </Canvas>
       {showCockpitFeeds && <CockpitMirrorOverlay viewports={mirrorViewports} />}
@@ -469,7 +590,7 @@ function App() {
           : <div role="status" className="challenge-notice">{notice}</div>
       )}
       {celebrating && <button className="coast-skip" onClick={() => setCelebrating(false)}>跳过演出 · Esc</button>}
-      {isGameMode && !celebrating && (
+      {isGameMode && !celebrating && fatalHit !== "flightImpact" && (
         <Suspense fallback={null}>
           <GameHUD
             wallet={wallet}
@@ -477,48 +598,55 @@ function App() {
             difficultyStars={currentLevelConfig.difficultyStars}
             winText={currentLevelConfig.winText}
             loseText={currentLevelConfig.loseText}
-            loseCause={flightHit ? "未避开战机" : undefined}
+            loseCause={fatalHit === "hoist" ? "与吊物相撞" : fatalHit === "flight" ? "与战机相撞" : undefined}
             winSubText={currentLevelConfig.winSubText}
             loseSubText={currentLevelConfig.loseSubText}
             timeLimitSec={currentLevelConfig.timeLimitSec}
-            targetSpotId={targetSpotId}
             currentLevelIndex={levelIndex}
             maxUnlockedLevelIndex={maxUnlockedLevelIndex}
             currentLevel={isCustomGame ? 1 : levelIndex + 1}
             totalLevels={isCustomGame ? 1 : GAME_LEVELS.length}
             gameResult={gameResult}
-            onRetry={() => resetGame()}
+            onRetry={() => resetGame(currentLevelConfig)}
             onNextLevel={handleNextLevel}
             onExit={handleExitGame}
             onSelectLevel={handleSelectLevel}
             isLastLevel={isCustomGame || levelIndex === GAME_LEVELS.length - 1}
             isCustomLevel={isCustomGame}
+            hasBonusStar={Boolean(currentLevelConfig.bonusStarPos)}
+            bonusStarCollected={bonusStarCollected}
+            winStarSummary={winStarSummary}
+            levelProgress={levelProgress}
+            levelIds={levelIds}
           />
         </Suspense>
       )}
 
       {!celebrating && <>
-      <Logo style={{ zIndex: 999 }} isGameMode={isGameMode} />
-
-      {isGameMode ? (
-        <ControlButtonsGame
-          enableSpaceJump={isSpaceJumpEnabled}
-          style={{ zIndex: 1000 }}
-        />
-      ) : (
+      {(!compact || !isGameMode) && <Logo isGameMode={isGameMode} />}
+      {(isGameMode ? playing : !isLoading) && (
         <ControlButtons
-          style={{ zIndex: 1000 }}
+          key={compact ? "touch" : "desktop"}
+          game={isGameMode}
+          compact={compact}
+          enableSpaceJump={isGameMode && isSpaceJumpEnabled}
         />
       )}
       {!isGameMode && (
-        <ModelSelector currentModel={currentModel} setCurrentModel={setCurrentModel} />
+        <ModelSelector currentModel={showroomModel} setCurrentModel={setShowroomModel} />
       )}
       {isGameMode && !gameResult && (
         <GameToolbar
-          key={resetKey}
+          key={`toolbar-${resetKey}`}
           currentModel={currentModel}
-          onSelectModel={setCurrentModel}
-          levelPicker={isCustomGame ? undefined : { levelIndex, maxUnlockedLevelIndex, onSelect: handleSelectLevel }}
+          paintId={levelPaint}
+          onSelectPaint={preset ? (id) => setLevelPaints(paints => ({ ...paints, [currentModel]: id })) : undefined}
+          onSelectModel={(model) => {
+            preloadVehicle(getVehicleConfig(model));
+            if (preset) setLevelModel(model);
+            else setShowroomModel(model);
+          }}
+          levelPicker={isCustomGame ? undefined : { levelIndex, maxUnlockedLevelIndex, levelProgress, onSelect: handleSelectLevel }}
           cameraMode={drivingCameraMode}
           onToggleCamera={toggleDrivingCamera}
           onExit={handleExitGame}
@@ -530,8 +658,9 @@ function App() {
           }}
         />
       )}
-      <ZhuanchangVideo currentModel={currentModel} />
-      {isGameMode ? (
+      {/* 自动切关由加载动画接管，只有手动换车播放车型转场。 */}
+      <ZhuanchangVideo key={isGameMode ? `video-${resetKey}` : "showroom"} currentModel={currentModel} />
+      {isGameMode || compact ? (
         <GameSpeedMeter
           wheelSpeedRef={wheelSpeedRef}
           maxWheelSpeed={0.79}
@@ -548,6 +677,7 @@ function App() {
       )}
       <UI
         currentModel={currentModel}
+        compact={compact}
         showCameraControls={!isGameMode}
         isGameMode={isGameMode}
       />
@@ -556,7 +686,7 @@ function App() {
       {!isGameMode && (
         <div
           className="parking-button-wrapper"
-          onMouseEnter={preloadGameChunks}
+          onMouseEnter={() => { prepareGame(); preloadLevel(GAME_LEVELS[levelIndex]); }}
           onClick={handleEnterOfficialGame}
         >
           <div className="parking-button-bg">
@@ -570,12 +700,17 @@ function App() {
         <LoadingScreen progress={loadingProgress} style={{ zIndex: 9999 }} />
       )}
 
-      <GameStartIntro
-        active={gameIntroActive}
-        ready={sceneReady}
-        onCovered={handleIntroCovered}
-        onComplete={() => setGameIntroActive(false)}
-      />
+      {transition && (
+        <LevelLoading
+          key={`loading-${resetKey}`}
+          mode={transition}
+          label={currentLevelConfig.label}
+          level={isCustomGame ? null : levelIndex + 1}
+          ready={sceneReady}
+          onReady={finishLoading}
+        />
+      )}
+      <GameStartIntro active={gameIntroActive} onComplete={() => setTransition(null)} />
     </div>
   );
 }

@@ -18,6 +18,7 @@ const FOREST_GREEN: VehiclePaint = {
 };
 
 export const SU7_PAINTS: PaintPalette = [
+  FOREST_GREEN,
   {
     id: "black",
     label: "曜石黑",
@@ -25,7 +26,6 @@ export const SU7_PAINTS: PaintPalette = [
     flake: "#6b6b6b",
     perl: "#4c4c4c",
   },
-  FOREST_GREEN,
   {
     id: "rose",
     label: "玫瑰红",

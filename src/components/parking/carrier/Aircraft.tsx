@@ -18,6 +18,8 @@ jetRows.forEach((z,i) => {
 });
 const helipad: Pose = [13/sceneryScale, 18/sceneryScale, -1.23];
 const helicopterScale = .34;
+const MAIN_ROTOR_SPEED = 18.5; // rad/s
+const TAIL_ROTOR_SPEED = 46;
 
 // Project thin painted bands, panel breaks and a contrasting fin tip in local
 // space. Both batches share a single material and compiled program.
@@ -104,7 +106,10 @@ function contactPatches() {
 
 export default function Aircraft({flight}: {flight: React.RefObject<DeckFlight>}) {
   const passing = useRef<THREE.Group>(null);
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const step = Math.min(delta, .05);
+    rotors.main?.rotateZ(step * MAIN_ROTOR_SPEED);
+    rotors.tail?.rotateX(step * TAIL_ROTOR_SPEED);
     const mesh = passing.current;
     if (!mesh) return;
     const { x, y, z, pitch, phase } = flight.current;
@@ -131,6 +136,16 @@ export default function Aircraft({flight}: {flight: React.RefObject<DeckFlight>}
     model.rotation.y=helipad[2];
     return model;
   },[helicopter]);
+  const rotors = useMemo(()=>{
+    const found: THREE.Object3D[] = [];
+    aircraft.traverse(child=>{
+      if (child.name.includes("Top_rotor") || child.name.includes("Tail_Rotor")) found.push(child);
+    });
+    return {
+      main: found.find(child=>child.name.includes("Top_rotor")) ?? null,
+      tail: found.find(child=>child.name.includes("Tail_Rotor")) ?? null,
+    };
+  },[aircraft]);
   const patches = useMemo(contactPatches,[]);
   useEffect(()=>()=>{ jets.dispose(); second.dispose(); material.dispose(); patches.dispose(); },[jets,second,material,patches]);
   return <group name="parked-aircraft" scale={sceneryScale}>

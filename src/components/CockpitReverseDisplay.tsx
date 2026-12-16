@@ -3,7 +3,9 @@ import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   BufferGeometry,
   Float32BufferAttribute,
+  Frustum,
   HalfFloatType,
+  Matrix4,
   Mesh,
   CanvasTexture,
   LinearFilter,
@@ -35,6 +37,7 @@ interface CockpitReverseDisplayProps {
   wheelSpeedRef: RefObject<number>;
   level: GameLevel;
   targets: string;
+  bonusStarCollected: boolean;
   radar: RefObject<ParkingRadar>;
 }
 
@@ -43,7 +46,7 @@ const HALF_HEIGHT = 2.8;
 const UI_INTERVAL = 1000 / 15;
 let previousMusicVolume = DEFAULT_AUDIO_SETTINGS.music;
 
-export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, level, targets, radar }: CockpitReverseDisplayProps) {
+export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, level, targets, bonusStarCollected, radar }: CockpitReverseDisplayProps) {
   const carPosition = useRef(new Vector3());
   const carRotation = useRef(new Quaternion());
   const cameraFocus = useRef(new Vector3());
@@ -52,7 +55,10 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
 
   const canvas = useThree(s => s.gl.domElement);
   const mainCamera = useThree(s => s.camera);
-  const lot = useMemo(() => createLotMap(level, targets), [level, targets]);
+  const lot = useMemo(
+    () => createLotMap(level, targets, bonusStarCollected),
+    [level, targets, bonusStarCollected],
+  );
   const display = useMemo(() => {
     const corners = getCockpitDisplayCorners(vehicle.id);
     if (!corners) return null;
@@ -114,6 +120,7 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
     const { centerX, halfLength, halfWidth } = vehicle.footprint;
     const guides = createReverseGuides(halfWidth, centerX - halfLength, vehicle.wheelbase);
     return { camera, target, panel, guides, ctx, ui, cluster: createInstrumentCluster(vehicle.id),
+      frustum: new Frustum(), projection: new Matrix4(),
       cameraSwitch: createCameraSwitch(),
       pending: undefined as ScreenAction | undefined,
       hover: undefined as ScreenAction | undefined, warning: false,
@@ -182,7 +189,7 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
       const yaw = Math.atan2(2*(q.w*q.y-q.x*q.z), 1-2*(q.y*q.y+q.z*q.z));
       const scan = radar.current;
       // No canvas repaint or texture upload when the dashboard is unchanged.
-      const signature = [mode, classic, music, muted, display.hover, gear, kmh, time, period, rain, targets, Math.round(progress*100),
+      const signature = [mode, classic, music, muted, display.hover, gear, kmh, time, period, rain, targets, bonusStarCollected, Math.round(progress*100),
         Math.round(steering*50), scan.alerts?.map(d => Math.round(d*100)).join(","), ...scan.distances.map(d => Math.round(d*100)),
         ...(live ? [] : [Math.round(x*20), Math.round(z*20), Math.round(yaw*100)])].join("/");
       if (signature !== display.signature) {
@@ -199,6 +206,14 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
       panel.visible = true;
     }
     if (!refresh) return;
+    // Turning away from the centre console should not cost another scene pass.
+    // Keep the camera timer and proximity alerts running while out of view.
+    panel.updateWorldMatrix(true, false);
+    display.projection.multiplyMatrices(mainCamera.projectionMatrix, mainCamera.matrixWorldInverse);
+    if (!display.frustum.setFromProjectionMatrix(display.projection).intersectsObject(panel)) {
+      lastRefresh.current = now;
+      return;
+    }
     cameraFocus.current.set(-0.55, 0, 0).applyQuaternion(carRotation.current).add(carPosition.current);
     camera.position.copy(cameraFocus.current);
     camera.position.y += 5.5;

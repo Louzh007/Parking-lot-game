@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import {
   RiCarLine, RiEqualizerLine, RiLandscapeLine, RiMusic2Line, RiNotification3Line,
   RiResetLeftLine, RiVolumeMuteLine, RiVolumeUpLine,
@@ -49,6 +49,7 @@ export function AudioSettingsPanel({ id, embedded = false }: { id?: string; embe
           <label className="audio-channel" key={key}>
             <Icon aria-hidden="true" />{label}
             <input type="range" min={0} max={100} value={value} aria-valuetext={`${value}%`}
+              style={{ "--volume": `${value}%` } as CSSProperties}
               onChange={(event) => useAudioSettings.setState({ [key]: event.target.valueAsNumber / 100 })} />
             <span aria-hidden="true">{value}%</span>
           </label>

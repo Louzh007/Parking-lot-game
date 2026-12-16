@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { VEHICLES } from "../../config/vehicles";
-import { VehiclePaintPicker } from "./VehiclePaintPicker";
+import { VehiclePaintPicker, type VehiclePaintProps } from "./VehiclePaintPicker";
 import { VEHICLE_PREVIEWS } from "./vehiclePreviews";
 import { type LevelPicker, DrivingEnvironmentIcon, DrivingEnvironmentPanel } from "./DrivingEnvironmentPanel";
 import "./game-settings.css";
 
-interface GameToolbarProps {
+interface GameToolbarProps extends VehiclePaintProps {
   levelPicker?: LevelPicker;
-  currentModel: string;
   onSelectModel: (model: string) => void;
   onExit: () => void;
   exitLabel: string;
@@ -16,7 +15,7 @@ interface GameToolbarProps {
   onToggleCamera?: () => void;
 }
 
-export default function GameToolbar({ levelPicker, currentModel, onSelectModel, onExit, exitLabel, onOpenEditor, cameraMode = "orbit", onToggleCamera }: GameToolbarProps) {
+export default function GameToolbar({ levelPicker, currentModel, paintId, onSelectPaint, onSelectModel, onExit, exitLabel, onOpenEditor, cameraMode = "orbit", onToggleCamera }: GameToolbarProps) {
   const [panel, setPanel] = useState<"environment" | "vehicle" | null>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -105,7 +104,7 @@ export default function GameToolbar({ levelPicker, currentModel, onSelectModel, 
       </div>
       <span className="game-toolbar-divider" aria-hidden="true" />
       <div className="game-toolbar-settings" ref={settingsRef} onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setPanel(null);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPanel(null);
       }}>
         <button ref={triggerRef} type="button" className="game-toolbar-button" aria-label="设置" title="设置" onClick={() => setPanel(panel === "vehicle" ? null : "vehicle")} aria-expanded={panel === "vehicle"} aria-controls={panelId}>
           <img src="/image/settings-line.svg" alt="" /><span>设置</span>
@@ -114,7 +113,7 @@ export default function GameToolbar({ levelPicker, currentModel, onSelectModel, 
           <section id={panelId} className="game-settings-panel" aria-label="车辆设置">
             <div className="game-settings-section">
               <h2><img src="/image/paint-brush-fill.svg" alt="" />车漆选择</h2>
-              <VehiclePaintPicker currentModel={currentModel} compact />
+              <VehiclePaintPicker currentModel={currentModel} paintId={paintId} onSelectPaint={onSelectPaint} compact />
             </div>
             <div className="game-settings-section">
               <h2><img src="/image/MI.svg" alt="" />车型选择</h2>

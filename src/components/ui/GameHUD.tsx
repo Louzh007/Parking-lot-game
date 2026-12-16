@@ -1,6 +1,14 @@
 import React from "react";
 import "./GameHUD.css";
+import { computeWinScoreLabel } from "../../config/gameScoring";
 import { useGameTimerStore } from "../state";
+import {
+  countLevelStars,
+  EMPTY_STAR_RECORD,
+  type LevelProgressMap,
+  type LevelStarFlags,
+  type WinStarSummary,
+} from "../../config/levelProgress";
 
 const BASE_IMG = `${import.meta.env.BASE_URL}image/`;
 const POPUP_IMG = `${BASE_IMG}result_popup/`;
@@ -23,7 +31,6 @@ interface GameHUDProps {
   loseSubText: string;
   /** 本关倒计时上限（秒），用于胜利结算「消耗时间」 */
   timeLimitSec: number;
-  targetSpotId: string;
   remainingTime?: number;
   currentLevelIndex: number;
   maxUnlockedLevelIndex: number;
@@ -37,47 +44,16 @@ interface GameHUDProps {
   onSelectLevel: (levelIndex: number) => void;
   isLastLevel: boolean;
   isCustomLevel?: boolean;
+  hasBonusStar?: boolean;
+  bonusStarCollected?: boolean;
+  winStarSummary?: WinStarSummary | null;
+  levelProgress?: LevelProgressMap;
+  levelIds?: number[];
 }
 
 // =================================================================
 // --- 结算弹窗：纯前端机甲切角 SVG + 网格毛玻璃 + 复用图标霓虹着色 ---
 // =================================================================
-
-function computeWinScore(
-  collisionCount: number,
-  remainingTime: number,
-  timeLimitSec: number,
-) {
-  const timeRatio = Math.max(
-    0,
-    Math.min(1, remainingTime / Math.max(1, timeLimitSec)),
-  );
-  if (collisionCount === 0) {
-    return {
-      label: "完美入库",
-      percent: Math.min(100, 94 + Math.round(timeRatio * 6)),
-    };
-  }
-  if (collisionCount === 1) {
-    return {
-      label: "稳健入库",
-      percent: 80 + Math.round(timeRatio * 8),
-    };
-  }
-  if (collisionCount === 2) {
-    return {
-      label: "惊险入库",
-      percent: 66 + Math.round(timeRatio * 8),
-    };
-  }
-  return {
-    label: "极限入库",
-    percent: Math.max(
-      45,
-      58 - (collisionCount - 3) * 6 + Math.round(timeRatio * 5),
-    ),
-  };
-}
 
 /** 四角机甲发光护角装甲条（等距 45° 斜切，镜像复用于四个角，零拉伸失真） */
 function ResultCornerBracket({
@@ -133,21 +109,21 @@ function ResultCornerBracket({
   );
 }
 
-/** 顶部 3D 棱面立体金星 */
+/** 顶部 3D 棱面立体金星（未点亮时为清晰空心描边星） */
 function GoldStar3D({ lit }: { lit: boolean }) {
   if (!lit) {
     return (
       <svg
-        className="game-result-hero-star"
+        className="game-result-hero-star game-result-hero-star--hollow"
         viewBox="0 0 36 36"
         fill="none"
         aria-hidden="true"
       >
         <polygon
           points="18,2.8 22,12.5 32.46,13.3 24.47,20.1 26.93,30.3 18,24.8 9.07,30.3 11.53,20.1 3.54,13.3 14,12.5"
-          fill="rgba(255, 255, 255, 0.1)"
-          stroke="rgba(255, 255, 255, 0.22)"
-          strokeWidth="1"
+          fill="rgba(255, 255, 255, 0.03)"
+          stroke="rgba(255, 255, 255, 0.38)"
+          strokeWidth="1.5"
           strokeLinejoin="round"
         />
       </svg>
@@ -182,43 +158,76 @@ function GoldStar3D({ lit }: { lit: boolean }) {
   );
 }
 
-/** 胜利卡片右下角「评分 / SCORE」三星拱顶 + 五小星徽章 */
-function WinScoreEmblem({ filledStars }: { filledStars: number }) {
+/** 只显示本局达成的目标数。无吉星的地图使用双星徽章。 */
+function WinScoreEmblem({ filledStars, total }: { filledStars: number; total: number }) {
   const starPath =
     "M0,-5.2 L1.45,-1.65 L5.25,-1.3 L2.35,1.2 L3.22,4.95 L0,2.95 L-3.22,4.95 L-2.35,1.2 L-5.25,-1.3 L-1.45,-1.65 Z";
+  const slots = total === 2 ? [
+    { x: 13, y: 15, scale: 1.18, lit: filledStars >= 1 },
+    { x: 29, y: 15, scale: 1.18, lit: filledStars >= 2 },
+  ] : [
+    { x: 9.5, y: 18, scale: 0.96, lit: filledStars >= 2 },
+    { x: 21, y: 12.2, scale: 1.3, lit: filledStars >= 1 },
+    { x: 32.5, y: 18, scale: 0.96, lit: filledStars >= 3 },
+  ];
   return (
-    <div className="game-result-svg-badge" aria-hidden="true">
+    <div className="game-result-svg-badge game-result-run-stars" role="img" aria-label={`本局获得 ${filledStars} 颗星（共 ${total} 颗）`}>
       <svg width="42" height="34" viewBox="0 0 42 34" fill="none">
-        {/* 上方拱形三主星 */}
-        <path
-          d={starPath}
-          transform="translate(10.5 14.5) scale(0.92)"
-          fill="currentColor"
-          opacity={filledStars >= 2 ? 0.92 : 0.28}
-        />
-        <path
-          d={starPath}
-          transform="translate(21 9.5) scale(1.28)"
-          fill="currentColor"
-        />
-        <path
-          d={starPath}
-          transform="translate(31.5 14.5) scale(0.92)"
-          fill="currentColor"
-          opacity={filledStars >= 4 ? 0.92 : 0.28}
-        />
-        {/* 下方五颗迷你评分星 */}
-        {[0, 1, 2, 3, 4].map((idx) => (
+        {slots.map((slot, idx) => (
           <path
             key={idx}
             d={starPath}
-            transform={`translate(${6.6 + idx * 7.2} 28) scale(0.5)`}
-            fill="currentColor"
-            opacity={idx < filledStars ? 0.95 : 0.22}
+            transform={`translate(${slot.x} ${slot.y}) scale(${slot.scale})`}
+            fill={slot.lit ? "currentColor" : "none"}
+            stroke="currentColor"
+            strokeWidth={slot.lit ? "0.4" : "1.1"}
+            strokeLinejoin="round"
+            opacity={slot.lit ? 0.96 : 0.36}
           />
         ))}
+        <path
+          d="M 8 28.5 H 34"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          opacity="0.35"
+        />
       </svg>
     </div>
+  );
+}
+
+/** 选关卡片内的 13px 实心金星 / 空心星 */
+function MiniLevelStar({
+  filled,
+  dimmed,
+}: {
+  filled: boolean;
+  dimmed: boolean;
+}) {
+  return (
+    <svg
+      className={`game-result-mini-star ${
+        filled ? "game-result-mini-star--filled" : ""
+      }`}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <polygon
+        points="8,1.4 9.85,5.65 14.45,6.05 10.95,9.05 12,13.55 8,11.15 4,13.55 5.05,9.05 1.55,6.05 6.15,5.65"
+        fill={filled ? "#ffd54a" : "none"}
+        stroke={
+          filled
+            ? "#fff1ad"
+            : dimmed
+              ? "rgba(255, 255, 255, 0.16)"
+              : "rgba(255, 255, 255, 0.44)"
+        }
+        strokeWidth={filled ? "0.7" : "1.35"}
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -426,6 +435,11 @@ const GameResultUI = ({
   onSelectLevel,
   isLastLevel,
   isCustomLevel = false,
+  hasBonusStar,
+  bonusStarCollected = false,
+  winStarSummary,
+  levelProgress,
+  levelIds,
 }: {
   result: "win" | "lose";
   collisionCount: number;
@@ -446,13 +460,51 @@ const GameResultUI = ({
   onSelectLevel: (levelIndex: number) => void;
   isLastLevel: boolean;
   isCustomLevel?: boolean;
+  hasBonusStar: boolean;
+  bonusStarCollected?: boolean;
+  winStarSummary?: WinStarSummary | null;
+  levelProgress?: LevelProgressMap;
+  levelIds?: number[];
 }) => {
   const isWin = result === "win";
   const [showLevelPicker, setShowLevelPicker] = React.useState(false);
 
   const elapsedSec = Math.max(0, timeLimitSec - remainingTime);
-  const perfectionFilled = Math.max(1, Math.min(5, 5 - collisionCount));
-  const winScore = computeWinScore(collisionCount, remainingTime, timeLimitSec);
+  const fallbackFlags: LevelStarFlags = {
+    noHit: collisionCount === 0,
+    bonusStar: hasBonusStar && bonusStarCollected,
+    cockpit: false,
+  };
+  const mergedStars = winStarSummary?.merged ?? {
+    passed: isWin,
+    ...fallbackFlags,
+  };
+  const achievedThisRun = winStarSummary?.achievedThisRun ?? fallbackFlags;
+  const newlyLit = winStarSummary?.newlyLit ?? EMPTY_STAR_RECORD;
+  const runStars = countLevelStars(achievedThisRun);
+  const winScoreLabel = computeWinScoreLabel(collisionCount, achievedThisRun);
+
+  const starGoals = [
+    {
+      key: "noHit",
+      label: "无损入库",
+      lit: mergedStars.noHit,
+      isNew: newlyLit.noHit,
+    },
+    {
+      key: "bonusStar",
+      label: "收集吉星",
+      lit: mergedStars.bonusStar,
+      isNew: newlyLit.bonusStar,
+    },
+    {
+      key: "cockpit",
+      label: "车内视角",
+      lit: mergedStars.cockpit,
+      isNew: newlyLit.cockpit,
+    },
+  ].filter(goal => hasBonusStar || goal.key !== "bonusStar");
+  const litGoals = starGoals.filter(goal => goal.lit).length;
 
   const isTimeoutLose = !isWin && remainingTime <= 0;
   const isBankruptLose = !isWin && !isTimeoutLose && wallet <= 0;
@@ -499,13 +551,28 @@ const GameResultUI = ({
 
           <div className="game-result-body">
             {isWin && (
-              <div
-                className="game-result-hero-stars"
-                aria-label={`评分 ${perfectionFilled} 星`}
-              >
-                {[0, 1, 2, 3, 4].map((idx) => (
-                  <GoldStar3D key={idx} lit={idx < perfectionFilled} />
-                ))}
+              <div className="game-result-achievements">
+                <div className="game-result-achievements-label">
+                  {isCustomLevel ? "本局成就" : "累计成就"} {litGoals}/{starGoals.length}
+                </div>
+                <div className="game-result-hero-stars">
+                  {starGoals.map((goal) => (
+                    <div
+                      key={goal.key}
+                      className={`game-result-star-goal ${
+                        goal.lit ? "game-result-star-goal--lit" : ""
+                      }`}
+                    >
+                      <GoldStar3D lit={goal.lit} />
+                      <span className="game-result-star-tag">
+                        {goal.label}
+                        {!isCustomLevel && goal.isNew && (
+                          <em className="game-result-star-new">NEW</em>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -519,26 +586,6 @@ const GameResultUI = ({
                 >
                   『
                 </span>
-                {isWin ? (
-                  <svg
-                    className="game-result-subtitle-icon"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <circle cx="6.2" cy="17.8" r="2.2" />
-                    <path d="M4 10.6v2.8a6.6 6.6 0 0 1 6.6 6.6h2.8c0-5.19-4.21-9.4-9.4-9.4Zm0-5.6v2.8c6.74 0 12.2 5.46 12.2 12.2H19c0-8.28-6.72-15-15-15Z" />
-                  </svg>
-                ) : (
-                  <svg
-                    className="game-result-subtitle-icon"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M12.87 3.5a1 1 0 0 0-1.74 0L2.55 18.5A1 1 0 0 0 3.42 20h17.16a1 1 0 0 0 .87-1.5L12.87 3.5ZM11 9h2v5h-2V9Zm0 6.8h2v2h-2v-2Z" />
-                  </svg>
-                )}
                 <span className="game-result-subtitle-text">
                   {activeSubText}
                 </span>
@@ -578,19 +625,11 @@ const GameResultUI = ({
                     maskIconUrl={`${POPUP_IMG}win_icon_wallet.png`}
                   />
                   <ResultStatCard
-                    labelCn="评分"
+                    labelCn="本局评分"
                     labelEn="SCORE"
                     isTextValue
-                    value={
-                      <>
-                        <span>{winScore.label}</span>
-                        <span className="game-result-score-sep">//</span>
-                        <span className="game-result-score-pct">
-                          {winScore.percent}%
-                        </span>
-                      </>
-                    }
-                    customIcon={<WinScoreEmblem filledStars={perfectionFilled} />}
+                    value={winScoreLabel}
+                    customIcon={<WinScoreEmblem filledStars={runStars} total={starGoals.length} />}
                   />
                 </>
               ) : (
@@ -701,6 +740,8 @@ const GameResultUI = ({
             totalLevels={totalLevels}
             currentLevelIndex={currentLevelIndex}
             maxUnlockedLevelIndex={maxUnlockedLevelIndex}
+            levelProgress={levelProgress}
+            levelIds={levelIds}
             onPickLevel={(levelIndex) => {
               setShowLevelPicker(false);
               onSelectLevel(levelIndex);
@@ -716,32 +757,87 @@ function LevelPickerRow({
   totalLevels,
   currentLevelIndex,
   maxUnlockedLevelIndex,
+  levelProgress,
+  levelIds,
   onPickLevel,
 }: {
   totalLevels: number;
   currentLevelIndex: number;
   maxUnlockedLevelIndex: number;
+  levelProgress?: LevelProgressMap;
+  levelIds?: number[];
   onPickLevel: (levelIndex: number) => void;
 }) {
   return (
     <div className="game-result-levels" role="group" aria-label="选择关卡">
+      <div className="game-result-levels-glass" aria-hidden="true" />
+      <div className="game-result-levels-ring" aria-hidden="true" />
       {Array.from({ length: totalLevels }, (_, idx) => {
         const unlocked = idx <= maxUnlockedLevelIndex;
         const isCurrent = idx === currentLevelIndex;
+        const levelId = levelIds?.[idx] ?? idx + 1;
+        const record = levelProgress?.[levelId];
+        const passed = Boolean(record?.passed);
+        const stars = countLevelStars(record);
         return (
           <button
             key={idx}
             type="button"
             disabled={!unlocked}
+            aria-label={`关卡-${idx + 1}${passed ? `，已通关，${stars}颗星` : unlocked ? "，未通关" : "，未解锁"}`}
             className={`game-result-level-chip ${
               isCurrent ? "game-result-level-chip--current" : ""
-            }`}
+            } ${passed ? "game-result-level-chip--passed" : ""}`}
             onClick={() => {
               if (!unlocked) return;
               onPickLevel(idx);
             }}
           >
-            关卡-{idx + 1}
+            <span className="game-result-level-head">
+              <span className="game-result-level-name">关卡-{idx + 1}</span>
+              {passed ? (
+                <span className="game-result-level-check" aria-hidden="true">
+                  <svg viewBox="0 0 14 14" fill="none">
+                    <path
+                      d="M2.8 7.3L5.7 10.1L11.3 4.2"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              ) : !unlocked ? (
+                <span className="game-result-level-lock" aria-hidden="true">
+                  <svg viewBox="0 0 14 14" fill="none">
+                    <rect
+                      x="3.2"
+                      y="6.2"
+                      width="7.6"
+                      height="5.6"
+                      rx="1.2"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                    />
+                    <path
+                      d="M4.8 6.2V4.6a2.2 2.2 0 0 1 4.4 0v1.6"
+                      stroke="currentColor"
+                      strokeWidth="1.3"
+                    />
+                  </svg>
+                </span>
+              ) : null}
+            </span>
+
+            <span className="game-result-level-stars" aria-hidden="true">
+              {[0, 1, 2].map((starIdx) => (
+                <MiniLevelStar
+                  key={starIdx}
+                  filled={starIdx < stars}
+                  dimmed={!unlocked}
+                />
+              ))}
+            </span>
           </button>
         );
       })}
@@ -774,7 +870,7 @@ function ResultStatCard({
     >
       <div className="game-result-card-info">
         <div className="game-result-card-label">
-          {labelCn} / {labelEn}
+          {labelCn}<span> / {labelEn}</span>
         </div>
         <div
           className={`game-result-card-value ${
@@ -844,7 +940,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   winSubText,
   loseSubText,
   timeLimitSec,
-  targetSpotId,
   remainingTime: remainingTimeProp,
   currentLevelIndex,
   maxUnlockedLevelIndex,
@@ -857,6 +952,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onSelectLevel,
   isLastLevel,
   isCustomLevel = false,
+  hasBonusStar = false,
+  bonusStarCollected = false,
+  winStarSummary,
+  levelProgress,
+  levelIds,
 }) => {
   const resolvedResultRemainingTime =
     remainingTimeProp ?? useGameTimerStore.getState().remainingTime;
@@ -870,9 +970,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             remainingTimeProp={remainingTimeProp}
           />
           <div className="game-hud-stats" aria-label="当前关卡信息">
-            <div className="game-hud-stat"><span>目标</span><strong>{targetSpotId}</strong></div>
             <div className="game-hud-stat">
-              <span>难度</span>
+              <span className="game-hud-difficulty">难度</span>
               <span className="game-hud-stars" aria-label={`${difficultyStars} 星难度`}>
                 {[1, 2, 3, 4].map((star) => (
                   <img key={star} src={`${BASE_IMG}${star <= difficultyStars ? "hud-star-filled.svg" : "hud-star-outline.svg"}`} alt="" />
@@ -887,6 +986,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <span className="game-hud-stat-label"><img src={`${BASE_IMG}hud-collision.svg`} alt="" />碰撞</span>
               <strong className={collisionCount > 0 ? "game-hud-collision-warning" : undefined}>{collisionCount}</strong>
             </div>
+            {hasBonusStar && (
+              <div className="game-hud-stat">
+                <span className="game-hud-stat-label">
+                  <img
+                    src={`${BASE_IMG}${bonusStarCollected ? "hud-star-filled.svg" : "hud-star-outline.svg"}`}
+                    alt=""
+                  />
+                  吉星
+                </span>
+                <strong className={bonusStarCollected ? "game-hud-bonus-collected" : undefined}>
+                  {bonusStarCollected ? "1/1" : "0/1"}
+                </strong>
+              </div>
+            )}
           </div>
         </>
       )}
@@ -912,6 +1025,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           onSelectLevel={onSelectLevel}
           isLastLevel={isLastLevel}
           isCustomLevel={isCustomLevel}
+          hasBonusStar={hasBonusStar}
+          bonusStarCollected={bonusStarCollected}
+          winStarSummary={winStarSummary}
+          levelProgress={levelProgress}
+          levelIds={levelIds}
         />
       )}
     </>

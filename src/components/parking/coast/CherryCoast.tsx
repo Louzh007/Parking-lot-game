@@ -1,4 +1,4 @@
-import { Suspense, useLayoutEffect, useRef, useMemo, useEffect } from "react";
+import { useLayoutEffect, useRef, useMemo, useEffect } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { getParkingPaintMaterial } from "../parkingAsphalt";
@@ -25,12 +25,12 @@ export default function CherryCoast({ celebrating = false }: { celebrating?: boo
     <Markings />
     <group ref={scenery}>
       <Sea celebrating={celebrating} />
-      <Suspense fallback={null}><CoastalBackdrop /></Suspense>
+      <CoastalBackdrop />
       <group scale={[1,.69,1]}><Cape /></group>
       <Promenade />
     </group>
     <group ref={detail}>
-      <Suspense fallback={null}><Sakura /></Suspense>
+      <Sakura />
       <Petals />
     </group>
   </group>;

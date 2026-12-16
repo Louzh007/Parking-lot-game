@@ -79,8 +79,58 @@
   font-variant-numeric: tabular-nums;
 }
 .audio-channel svg { font-size: 16px; }
-.audio-channel span { font-size: 12px; color: #fffd; text-align: right; }
-.audio-channel input { width: 100%; min-width: 0; height: 28px; margin: 0; cursor: pointer; accent-color: var(--audio-accent); color-scheme: dark; }
+.audio-channel span { font-size: 12px; font-weight: 600; color: var(--audio-accent); text-align: right; }
+.audio-channel input {
+  --fill: linear-gradient(90deg, color-mix(in srgb, var(--audio-accent) 78%, transparent), var(--audio-accent));
+  --track: var(--fill) left center / var(--volume) 100% no-repeat, #ffffff30;
+  --thumb-shadow: 0 1px 4px #0007, 0 0 0 1px #0002;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.audio-channel input:is(:hover, :focus-visible, :active) {
+  --thumb-shadow: 0 1px 4px #0007, 0 0 0 5px color-mix(in srgb, var(--audio-accent) 18%, transparent);
+}
+.audio-channel input:active { cursor: grabbing; }
+.audio-channel input:active + span { color: #fff; }
+/* 保留原生滑条的触摸和键盘交互，轨道与滑块在两类浏览器中单独绘制。 */
+.audio-channel input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--track);
+}
+.audio-channel input::-moz-range-track {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--track);
+}
+.audio-channel input::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 3px solid var(--audio-accent);
+  background: #fff;
+  box-shadow: var(--thumb-shadow);
+}
+.audio-channel input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid var(--audio-accent);
+  background: #fff;
+  box-shadow: var(--thumb-shadow);
+}
 .audio-score { display: flex; padding: 3px; margin-top: 10px; border-radius: 9px; background: #0004; }
 .audio-score button { flex: 1; }
 .showroom-mode .audio-panel--popover { bottom: calc(100% + 12px); right: 0; }

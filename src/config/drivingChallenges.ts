@@ -1,31 +1,24 @@
 import { jetRows, runwayHalfWidth } from "./carrierLayout";
+import { hitsBarrier } from "./parkingCollision";
+import type { VehicleConfig } from "./vehicles";
 import type { GameLevel } from "./gameLevels";
 
 export type Zone = readonly [number, number, number, number];
 
-export function headingMatches(yaw: number, goal?: number) {
-  // The corner test handles precision. This check only distinguishes the two ends.
-  return goal === undefined || Math.cos(yaw - goal) > 0;
-}
-
-// Track the car origin passing into the bay, not the gear selected at rest.
-// Pulling forward to centre the car is OK until the car leaves the bay.
-export function reverseInBay(
-  entered: boolean, x: number, z: number, yaw: number, speed: number,
-  goal: number, spot: import("./gameLevels").ParkingSpotDef, width: number, depth: number,
-) {
-  const dx = x - spot.position[0], dz = z - spot.position[2];
-  const lateral = dx * Math.sin(goal) + dz * Math.cos(goal);
-  const longitudinal = dx * Math.cos(goal) - dz * Math.sin(goal);
-  if (Math.abs(lateral) > width / 2 || Math.abs(longitudinal) > depth / 2) return false;
-  return entered || (speed <= -.01 && headingMatches(yaw, goal));
-}
-
 export function wallZones(level: GameLevel): Zone[] {
   // The editor still supports rotated, movable walls. Campaign walls are axis-aligned.
   if (!level.theme || level.theme === "city") return [];
-  return level.walls.map(({ position: [x,,z], args: [w,,d] }) =>
+  const zones = level.walls.map<Zone>(({ position: [x,,z], args: [w,,d] }) =>
     [x - w/2, x + w/2, z - d/2, z + d/2]);
+  // 固定护栏也要在提交车辆位姿前阻挡，持续加速时 Rapier 不会重复触发进入事件。
+  if (level.theme === "coast") {
+    for (const item of level.facilities ?? []) {
+      if (item.kind !== "fence" || item.rotationY) continue;
+      const { position: [x,,z], width, depth = .12 } = item;
+      zones.push([x-width/2, x+width/2, z-depth/2, z+depth/2]);
+    }
+  }
+  return zones;
 }
 
 function ramp(t: number) {
@@ -83,15 +76,18 @@ export const flightPeriod = 22;
 export const warningSeconds = 6;
 export const runwayX = 0;
 export const runwayStrip: Zone = [-runwayHalfWidth, runwayHalfWidth, -74, 54];
+const takeoffZ = 42;
+const travelFactor = 10;
+const clearZ = -62;
 
 export function flightEvent(elapsed: number | null) {
   const t = elapsed === null ? 0 : elapsed % flightPeriod;
   const travel = Math.max(0, t - warningSeconds);
-  const z = 42 - 10*travel*travel;
+  const z = takeoffZ - travelFactor*travel*travel;
   const rise = Math.max(0, -z - 47);
   const y = .004*rise*rise;
   const phase = elapsed === null ? "idle" : t < warningSeconds ? "warning"
-    : y < .9 ? "passing" : "clear";
+    : z > clearZ ? "passing" : "clear";
   const zone: Zone | null = phase === "passing"
     ? [-runwayHalfWidth, runwayHalfWidth, z-4.24, z+4.24] : null;
   const seconds = elapsed === null ? 0 : Math.ceil((travel > 0 ? flightPeriod : 0) + warningSeconds - t);
@@ -101,10 +97,39 @@ export function flightEvent(elapsed: number | null) {
 
 export type DeckFlight = ReturnType<typeof flightEvent>;
 
+// Inset strips of the moving model's top-down silhouette, in deck coordinates.
+// [half width, front Z, back Z]. The runway strip is only for guidance.
+const flightStrips = [
+  [.10, -4, 3.7], [.20, -3.34, 3.7], [.42, -1.74, 3.68],
+  [.66, -1.1, 3.55], [.81, -.55, 3.15],
+  [1.25, .24, 1.96], [1.8, .53, 1.94], [2.4, .76, 1.92],
+  [3, 1.04, 1.87], [1.62, 3.44, 3.89],
+] as const;
+
+export function flightContact(previous: DeckFlight, next: DeckFlight,
+  x: number, z: number, yaw: number, footprint: VehicleConfig["footprint"]) {
+  if (next.phase !== "passing" && previous.phase !== "passing") return null;
+  // Sweep toward -Z between rendered poses. Stop testing once clear of the deck.
+  const start = previous.z;
+  const end = Math.max(next.z, clearZ);
+  if (start < end || z < end - 6 || z > start + 6) return null;
+  const touches = (to: number) => flightStrips.some(([w, front, back]) =>
+    hitsBarrier(x, z, yaw, footprint, Infinity, [[next.x-w, next.x+w, to+front, start+back]]));
+  if (!touches(end)) return null;
+  // Find the first contact even when a slow frame spans the entire wing.
+  let clear = start, hit = end;
+  for (let i = 0; i < 10; i++) {
+    const mid = (clear + hit) / 2;
+    if (touches(mid)) hit = mid;
+    else clear = mid;
+  }
+  return flightEvent(warningSeconds + Math.sqrt((takeoffZ - hit) / travelFactor));
+}
+
 export function deckNotice(flight: DeckFlight, safe: boolean, z: number) {
-  if (flight.phase === "idle") return z > 14 ? "向左驶入跑道，右转沿箭头前进" : "前方两侧蓝色区域可避险";
+  if (flight.phase === "idle") return z > 14 ? "" : "前方两侧蓝色区域可避险";
   if (flight.phase === "clear" || (flight.zone && flight.zone[3] < z - 1.5)) {
-    const hint = z > -20 ? "沿跑道前进 · 左侧 B-3" : "开过 B-3，向左侧方倒入";
+    const hint = z > -20 ? "沿跑道前进 · 左侧 B-3" : "左侧 B-3 · 建议侧方倒入";
     return `clear|${flight.seconds}|${hint}`;
   }
   if (flight.phase === "passing") return safe ? "passing||战机通过中 · 保持停车" : "passing||战机接近 · 立即避让";

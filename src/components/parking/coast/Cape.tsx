@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import CoastalGardens from "./CoastalGardens";
 import { gardenBatch } from "./gardenBatch";
@@ -298,7 +298,7 @@ export default function Cape() {
   const glow={dawn:.65,day:.13,dusk:1.25,night:2.1}[period];
   useEffect(()=>()=>{ main.dispose(); lights.dispose(); plants.dispose(); material.dispose(); map.dispose(); },[main,lights,plants,material,map]);
   return <>
-    <Suspense fallback={null}><CoastalGardens geometry={plants} /></Suspense>
+    <CoastalGardens geometry={plants} />
     <mesh geometry={main} material={material} />
     <mesh geometry={lights}><meshBasicMaterial vertexColors color={[glow,glow,glow]} /></mesh>
   </>;

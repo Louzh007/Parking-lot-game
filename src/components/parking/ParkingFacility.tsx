@@ -8,7 +8,7 @@ import ConcreteBarrier from "./ConcreteBarrier";
 
 /** 关卡与自定义地图共用的设施入口；不参与外围边界生成。 */
 export default function ParkingFacility({ config, carRigidBodyRef, rails }: {
-  rails?: boolean;
+  rails?: boolean | "coast";
   config: ParkingFacilityConfig;
   carRigidBodyRef: RefObject<RapierRigidBody | null>;
 }) {

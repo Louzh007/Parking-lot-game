@@ -5,6 +5,7 @@ import { VehiclePaintPicker } from "./ui/VehiclePaintPicker";
 
 export function UI({
   currentModel = "xiaomi su7-action3",
+  compact = false,
   showCameraControls = true,
   isGameMode = false,
 }) {
@@ -33,6 +34,7 @@ export function UI({
     <>
       {showCameraControls && (
         <div
+          className="showroom-cameras"
           style={{
             position: "absolute",
             top: 0,
@@ -63,6 +65,7 @@ export function UI({
               return (
                 <button
                   key={i}
+                  aria-pressed={isActive}
                   style={{
                     padding: "0.5rem 0.5rem",
                     minWidth: "4.5rem",
@@ -88,7 +91,7 @@ export function UI({
                     })
                   }
                 >
-                  {text}
+                  {compact ? ["侧面", "特写", "左侧", "正面", "俯视"][i] : text}
                 </button>
               );
             })}

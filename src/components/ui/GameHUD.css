@@ -73,6 +73,7 @@
 .game-hud-stat-label img, .game-hud-stars img { width: clamp(16px, 1.042vw, 20px); height: clamp(16px, 1.042vw, 20px); object-fit: contain; }
 .game-hud-stars { display: flex; align-items: center; gap: 4px; }
 .game-hud-collision-warning { color: #ff7373; }
+.game-hud-bonus-collected { color: #ffd54a; }
 /* Reuse the existing logo, key layers and animated speedometer assets. */
 .game-mode .app-logo { left: clamp(24px, 4.27vw, 82px) !important; top: var(--game-hud-top) !important; gap: clamp(14px, 1.3vw, 25px) !important; height: 39px; }
 .game-mode .app-logo > img { width: clamp(32px, 2.083vw, 40px) !important; height: clamp(32px, 2.135vw, 41px) !important; }
@@ -90,21 +91,13 @@
   .game-mode .app-logo { left: 16px !important; gap: 8px !important; height: 36px; }
   .game-mode .app-logo > img { width: 28px !important; height: 28px !important; }
   .game-mode .app-logo > span { font-size: 16px !important; }
-  .game-hud-heading { height: 36px; gap: 10px; padding: 0 14px; font-size: 16px; }
-  .game-hud-level { font-size: 14px; }
-  .game-hud-divider { height: 12px; }
  .game-mode #Control_f_game { left: 24px; bottom: 70px; }
   .game-mode #speedanimation { right: 16px !important; bottom: 25px !important; transform: scale(.8); transform-origin: bottom right; }
-  .game-hud-stats { bottom: 20px; gap: 10px 20px; width: calc(100vw - 32px); flex-wrap: wrap; }
-  .game-hud-stat { gap: 6px; }
-  .game-hud-stars { gap: 2px; }
-  .game-hud-stars img, .game-hud-stat-label img { width: 16px; height: 16px; }
 }
 @media (max-width: 450px) {
   .game-mode .app-logo { gap: 6px !important; }
   .game-mode .app-logo > span { font-size: 14px !important; }
   .game-mode .app-logo > img { width: 24px !important; height: 24px !important; }
-  .game-hud-stats { width: calc(100vw - 32px); gap: 10px 20px; flex-wrap: wrap; bottom: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .game-hud-heading,
@@ -435,24 +428,69 @@
   padding-top: 40px;
 }
 
-/* 顶部 5 颗 3D 立体金星 */
+/* 顶部成就按关卡累计，评分卡只反映本局。 */
+.game-result-achievements-label {
+  margin-bottom: 6px;
+  text-align: center;
+  color: #ffe285;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
 .game-result-hero-stars {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 22px;
+  margin-bottom: 12px;
+}
+
+.game-result-star-goal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
 }
 
 .game-result-hero-star {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   overflow: visible;
 }
 
 .game-result-hero-star--lit {
-  filter: drop-shadow(0 3px 10px rgba(255, 196, 38, 0.52));
+  filter: drop-shadow(0 3px 10px rgba(255, 196, 38, 0.55));
+}
+
+.game-result-star-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: rgba(255, 255, 255, 0.44);
+  line-height: 1.2;
+}
+
+.game-result-star-goal--lit .game-result-star-tag {
+  color: #ffe285;
+  text-shadow: 0 0 8px rgba(255, 200, 56, 0.35);
+}
+
+.game-result-star-new {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(56, 240, 166, 0.22);
+  border: 1px solid rgba(94, 250, 186, 0.55);
+  color: #7effcb;
+  letter-spacing: 0.3px;
 }
 
 /* 主标题 */
@@ -504,14 +542,6 @@
   bottom: 8px;
 }
 
-.game-result-subtitle-icon {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-  color: var(--gr-sub-text);
-  filter: drop-shadow(0 0 6px rgba(var(--gr-accent-rgb), 0.45));
-}
-
 .game-result-subtitle-text {
   font-size: 13px;
   font-weight: 500;
@@ -530,14 +560,13 @@
 }
 
 .game-result-card {
-  --card-bar-color: var(--gr-card-bar);
   --card-icon-color: var(--gr-card-icon);
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 16px 13px 18px;
+  padding: 13px 16px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   background: linear-gradient(
@@ -561,22 +590,8 @@
   );
 }
 
-/* 左侧竖向发光能量条 */
-.game-result-card::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 3.5px;
-  border-radius: 0 3px 3px 0;
-  background: var(--card-bar-color);
-  box-shadow: 0 0 10px var(--card-bar-color);
-}
-
 /* 失败主因高亮警示卡（超时 00:00 或钱包归零） */
 .game-result-card--danger {
-  --card-bar-color: #ff3e4d;
   --card-icon-color: #ff4757;
   border-color: rgba(255, 78, 90, 0.4);
   background: linear-gradient(
@@ -628,29 +643,11 @@
   margin-left: 2px;
 }
 
-/* 评分文字：完美入库 // 98% 或 失败原因文字 */
+/* 评分文字或失败原因文字 */
 .game-result-card-value--text {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: 0.4px;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.game-result-score-sep {
-  color: rgba(72, 243, 179, 0.68);
-  font-weight: 700;
-  font-size: 14px;
-}
-
-.game-result-score-pct {
-  color: #48f3b3;
-  font-weight: 800;
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 12px rgba(56, 242, 168, 0.42);
+  letter-spacing: 0.5px;
 }
 
 /* 复用项目原有 PNG 图标并赋予纯净霓虹着色与辉光 */
@@ -754,12 +751,55 @@
   text-shadow: 0 1px 3px rgba(0, 20, 14, 0.45);
 }
 
-/* 关卡选择展开抽屉（跟随胜/负主题色） */
+/* 关卡选择展开抽屉（4 + 3 规整卡片排版，带完整八边形闭合切角外框） */
 .game-result-levels {
   width: 100%;
   box-sizing: border-box;
-  padding: 14px 18px;
+  padding: 14px 20px;
   position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.game-result-levels::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+}
+
+.game-result-levels-glass {
+  position: absolute;
+  inset: 1px;
+  z-index: 1;
+  pointer-events: none;
+  clip-path: polygon(
+    11.5px 0,
+    calc(100% - 11.5px) 0,
+    100% 11.5px,
+    100% calc(100% - 11.5px),
+    calc(100% - 11.5px) 100%,
+    11.5px 100%,
+    0 calc(100% - 11.5px),
+    0 11.5px
+  );
+  background: rgba(10, 16, 20, 0.5);
+  backdrop-filter: blur(12px) saturate(145%);
+  -webkit-backdrop-filter: blur(12px) saturate(145%);
+}
+
+/* 1.2px 八边形中空闭合边框环，确保四角 45° 斜切边也有完整连续亮线 */
+.game-result-levels-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
   clip-path: polygon(
     12px 0,
     calc(100% - 12px) 0,
@@ -768,35 +808,110 @@
     calc(100% - 12px) 100%,
     12px 100%,
     0 calc(100% - 12px),
-    0 12px
+    0 12px,
+    12px 0,
+    12.5px 1.2px,
+    1.2px 12.5px,
+    1.2px calc(100% - 12.5px),
+    12.5px calc(100% - 1.2px),
+    calc(100% - 12.5px) calc(100% - 1.2px),
+    calc(100% - 1.2px) calc(100% - 12.5px),
+    calc(100% - 1.2px) 12.5px,
+    calc(100% - 12.5px) 1.2px,
+    12.5px 1.2px
   );
-  background: rgba(10, 16, 20, 0.46);
-  backdrop-filter: blur(11px) saturate(145%);
-  -webkit-backdrop-filter: blur(11px) saturate(145%);
-  box-shadow:
-    inset 0 0 0 1px rgba(var(--gr-accent-rgb), 0.32),
-    0 12px 30px rgba(0, 0, 0, 0.48);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  background: rgba(var(--gr-accent-rgb), 0.42);
 }
 
 .game-result-level-chip {
-  min-width: 72px;
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.06);
+  position: relative;
+  z-index: 3;
+  width: 112px;
+  min-height: 54px;
+  padding: 7px 10px 8px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
   color: #f2f6f8;
   font-family: inherit;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
   transition: all 0.15s ease;
+}
+
+.game-result-level-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.game-result-level-name {
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.game-result-level-check {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: rgba(56, 240, 164, 0.2);
+  border: 1px solid rgba(76, 248, 178, 0.65);
+  color: #5effbe;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(56, 240, 164, 0.28);
+}
+
+.game-result-level-check svg {
+  width: 11px;
+  height: 11px;
+}
+
+.game-result-level-lock {
+  width: 13px;
+  height: 13px;
+  color: rgba(255, 255, 255, 0.3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.game-result-level-lock svg {
+  width: 12px;
+  height: 12px;
+}
+
+.game-result-level-stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.game-result-mini-star {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.game-result-mini-star--filled {
+  filter: drop-shadow(0 0 4px rgba(255, 206, 52, 0.55));
 }
 
 .game-result-level-chip:hover:not(:disabled),
@@ -812,37 +927,6 @@
   background: rgba(255, 255, 255, 0.02);
   color: rgba(255, 255, 255, 0.28);
   cursor: not-allowed;
-}
-
-@media (max-width: 560px) {
-  .game-result-body {
-    padding: 22px 18px 22px;
-  }
-  .game-result-overlay--lose .game-result-body {
-    padding-top: 28px;
-  }
-  .game-result-grid {
-    grid-template-columns: 1fr;
-    gap: 9px;
-  }
-  .game-result-card {
-    min-height: 62px;
-    padding: 10px 14px 10px 16px;
-  }
-  .game-result-hero-star {
-    width: 28px;
-    height: 28px;
-  }
-  .game-result-actions {
-    gap: 10px;
-  }
-  .game-result-exit-pill {
-    top: 16px;
-    right: 16px;
-    height: 34px;
-    padding: 0 12px 0 9px;
-    font-size: 12px;
-  }
 }
 
 @media (min-width: 960px) {
@@ -887,10 +971,6 @@
 }
 .coast-skip { bottom: 5%; right: 4%; cursor: pointer; }
 .coast-skip:hover { color: #ffae56; }
-@media (max-width: 800px) {
-  .challenge-notice { bottom: 28%; }
-}
-
 .deck-notice {
   --signal: #ffb653;
   display: flex;
@@ -936,12 +1016,6 @@
 @media (max-width: 1119px) {
   .deck-notice { bottom: max(13%, 76px); }
 }
-@media (max-width: 800px) {
-  .deck-notice { bottom: max(23%, 84px); gap: 7px; padding: 7px 10px; }
-}
-@media (max-width: 560px) and (orientation: portrait) {
-  .deck-notice { bottom: max(23%, 168px); }
-}
 @media (prefers-reduced-motion: no-preference) {
   .deck-notice[data-phase="warning"] .deck-notice__light,
   .deck-notice[data-phase="passing"] .deck-notice__light {
@@ -950,4 +1024,126 @@
 }
 @keyframes deckSignal {
   to { opacity: .35; }
+}
+
+/* 把行驶信息移到顶部，为双手操控留出底部空间。 */
+@media (max-width: 740px), (max-height: 540px) and (max-width: 1100px), (pointer: coarse) and (max-width: 1100px) {
+  .game-mode {
+    --game-hud-top: calc(var(--safe-top, 0px) + 8px);
+    --hud-left: calc(var(--safe-left, 0px) + 10px);
+    --hud-right: calc(var(--safe-right, 0px) + 10px);
+    --hud-notice-offset: 52px;
+  }
+  .game-hud-heading {
+    top: var(--game-hud-top);
+    left: var(--hud-left);
+    transform: none;
+    height: 44px;
+    gap: 8px;
+    padding: 0 12px;
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+  .game-hud-level { font-size: 13px; gap: 3px; }
+  .game-mode .game-hud-stats {
+    top: var(--game-hud-top);
+    bottom: auto;
+    left: calc(var(--hud-left) + var(--hud-heading-space, 142px));
+    transform: none;
+    box-sizing: border-box;
+    height: 44px;
+    gap: var(--hud-stats-gap, 12px);
+    background: rgb(9 12 16 / 72%);
+    border: 1px solid #ffffff24;
+    border-radius: 24px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .game-hud-stat { gap: 5px; }
+  .game-hud-stat-label { font-size: 0; gap: 0; }
+  .game-hud-difficulty { display: none; }
+  .game-hud-stars { gap: 1px; }
+  .game-hud-stars img { width: 13px; height: 13px; }
+  .challenge-notice {
+    top: calc(var(--game-hud-top) + var(--hud-notice-offset));
+    bottom: auto;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: calc(100% - var(--hud-left) - var(--hud-right));
+    white-space: normal;
+    text-wrap: balance;
+    padding: 6px 10px;
+    gap: 7px;
+  }
+  .coast-skip { right: var(--hud-right); bottom: calc(12px + var(--safe-bottom, 0px)); }
+
+  /* 返回按钮与结算卡片一起滚动，展开关卡列表也可触达。 */
+  .game-result-overlay {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--game-hud-top) max(18px, var(--hud-right)) calc(18px + var(--safe-bottom, 0px)) max(18px, var(--hud-left));
+  }
+  .game-result-exit-pill { position: static; align-self: flex-end; flex: none; height: 42px; }
+  .game-result-stack { flex: none; margin-block: auto; max-width: 100%; }
+  .game-result-overlay .game-result-body { padding: 20px 16px; }
+  .game-result-title { font-size: clamp(20px, 6vw, 26px); }
+  .game-result-hero-star { width: 26px; height: 26px; }
+  .game-result-subtitle { margin: 10px 0; padding: 6px 20px; }
+  .game-result-grid, .game-result-actions { gap: 8px; margin-top: 10px; }
+  .game-result-card { min-height: 64px; padding: 8px 6px 8px 11px; }
+  .game-result-card-label span,
+  .game-result-mask-icon, .game-result-svg-badge { display: none; }
+  .game-result-card-value { font-size: 19px; }
+  .game-result-card-value--text { font-size: 14px; letter-spacing: 0; }
+  .game-result-btn { padding: 0 6px; height: 44px; font-size: 14px; }
+  .game-result-levels { padding: 8px; gap: 6px; }
+  .game-result-level-chip { width: 92px; min-height: 46px; padding: 5px 7px; font-size: 12px; gap: 4px; }
+  .game-result-star-tag { font-size: 10px; }
+  .game-result-hero-stars { gap: clamp(6px, 3vw, 18px); }
+  .game-result-run-stars { display: flex; }
+  .game-result-run-stars svg { width: 28px; height: 24px; }
+  .game-result-star-goal { position: relative; }
+  .game-result-star-new { position: absolute; top: -4px; left: calc(50% + 9px); padding: 0 2px; font-size: 8px; }
+}
+
+@media (max-width: 740px) {
+  .game-mode { --hud-notice-offset: 92px; }
+  .game-mode .game-hud-stats {
+    top: calc(var(--game-hud-top) + 51px);
+    left: 50%;
+    transform: translateX(-50%);
+    height: 34px;
+  }
+}
+@media (max-width: 389px), (min-width: 741px) and (max-width: 800px) and (pointer: coarse) {
+  .game-mode { --hud-heading-space: 82px; }
+  .game-hud-heading { flex-direction: column; justify-content: center; gap: 0; line-height: 18px; }
+  .game-hud-level { font-size: 12px; line-height: 15px; }
+  .game-hud-divider { display: none; }
+}
+@media (max-width: 350px), (min-width: 540px) and (max-width: 800px) {
+  .game-mode { --hud-stats-gap: 7px; }
+}
+@media (min-width: 540px) and (max-width: 740px) and (orientation: landscape) {
+  .game-mode .game-hud-stats { left: var(--hud-left); transform: none; }
+  .challenge-notice {
+    top: calc(var(--game-hud-top) + 51px);
+    right: var(--hud-right);
+    left: auto;
+    transform: none;
+    max-width: calc(100% - var(--hud-left) - var(--hud-right) - 294px);
+  }
+}
+@media (max-height: 540px) and (min-width: 520px) and (max-width: 1100px) {
+  .game-result-overlay .game-result-body { padding: 14px 16px; }
+  .game-result-title { font-size: 21px; }
+  .game-result-hero-stars { margin-bottom: 3px; }
+  .game-result-hero-star { width: 20px; height: 20px; }
+  .game-result-subtitle { min-height: 28px; margin: 6px 0; padding-block: 4px; }
+  .game-result-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 6px; }
+  .game-result-card { min-height: 54px; padding-block: 5px; }
+  .game-result-stack:has(.game-result-levels) .game-result-grid { display: none; }
 }

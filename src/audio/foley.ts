@@ -108,6 +108,10 @@ export function createFoley(ctx: AudioContext, effects: AudioNode, vehicle: Audi
     if (e.type === "scene") {
       if (e.cue === "warning") {
         for (const delay of [0, .29]) tone(effects, 765, 660, .085, .36, delay);
+      } else if (e.cue === "star") {
+        tone(effects, 587, 594, .085, .22, 0, 0, .008);
+        tone(effects, 880, 892, .095, .26, .065, 0, .008);
+        tone(effects, 1175, 1192, .09, .38, .13, 0, .01);
       } else if (e.cue === "spool") {
         rustle(effects, 185, .66, .29, 3.85, 0, -.12, 2.8);
         tone(effects, 154, 367, .046, 3.42, .08, 0, 2.78);

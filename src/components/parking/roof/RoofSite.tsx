@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
-import { siteStripZ, hoistLanes, type Hoists } from "../../../config/roofLayout";
+import { siteStripZ, hoistLanes, hoistLaneWidth, type Hoists } from "../../../config/roofLayout";
 import { barrierMaterials } from "../concreteMaterials";
 import { getParkingPaintMaterial } from "../parkingAsphalt";
 import { SCENERY_LAYER } from "../sceneLayers";
@@ -28,6 +28,7 @@ function siteGeometry() {
     for(let i=0; i<colors.length; i+=3) tint.toArray(colors,i);
     g.setAttribute("color", new THREE.BufferAttribute(colors,3));
     bucket.push(g);
+    return g;
   }
   function post(x:number,z:number,h:number) {
     box(x,h*.5,z,.235,h,.235,0xb7b2a5,stone);
@@ -39,12 +40,20 @@ function siteGeometry() {
       box(x,h+dy,z+s*.08,.17,.011,.009,iron);
     }
   }
-  // Floor edges and recessed storeys, visible looking down from the perimeter.
+  // 沥青已铺满屋顶。顶层边梁只保留侧面和底面，避免与路面在 y=0 争抢深度。
+  const slabThickness = .24;
+  function perimeterBeam(tier:number, x:number, z:number, w:number, d:number) {
+    const y = -slabThickness/2 - tier*2.3;
+    const beam = box(x,y,z,w,slabThickness,d,0x918b83,stone);
+    if (tier === 0) {
+      const normals = beam.getAttribute("normal");
+      beam.setIndex(Array.from(beam.index!.array).filter(i => normals.getY(i) < .5));
+    }
+  }
   for(const s of [-1,1]) {
     for (let tier=0; tier<4; tier++) {
-      const y = -.12 - tier*2.3;
-      box(s*11.33,y,0,.5,.24,23.16,0x918b83,stone);
-      box(0,y,s*11.33,22.66,.24,.5,0x918b83,stone);
+      perimeterBeam(tier,s*11.33,0,.5,23.16);
+      perimeterBeam(tier,0,s*11.33,23.16 - 2*.5,.5);
     }
     for (let i=-4; i<=4; i++) {
       const p=i*2.54;
@@ -54,8 +63,9 @@ function siteGeometry() {
       if(i%2===0) {
         post(p,s*11.48,.77);
         post(s*11.48,p,.77);
-        box(p,-4,s*11.12,.38,8,.38,0x817976,stone);
-        box(s*11.12,-4,p,.38,8,.38,0x817976,stone);
+        const columnY = -(8 + slabThickness)/2;
+        box(p,columnY,s*11.12,.38,8-slabThickness,.38,0x817976,stone);
+        box(s*11.12,columnY,p,.38,8-slabThickness,.38,0x817976,stone);
       }
     }
     post(s*11.45, s*11.45, 1.2);
@@ -110,7 +120,7 @@ function siteGeometry() {
       stripe(x-w/2+w*dz/1.2,z+i+dz/2,Math.hypot(w*dz/.6,dz),.045,-Math.atan2(.6,w));
     }
   }
-  for (const x of hoistLanes) hatch(x,0,1.44,7.8);
+  for (const x of hoistLanes) hatch(x,0,hoistLaneWidth,7.8);
   for (const z of [5.67,9.43]) for (let i=-3;i<=3;i++) stripe(i*2,z,.89,.048);
   for(const [x,z] of [[-4.57,4.81],[4.6,-4.94],[-7,6.7],[6.1,6.65]]) {
     box(x,.006,z,.85,.012,.61,0x5a4841);

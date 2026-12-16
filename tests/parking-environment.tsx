@@ -228,7 +228,7 @@ export function ParkingEnvironmentPreview() {
                 carRBRef={carRef} initialPos={trial.position} initialRotY={trial.yaw} />
               <ParkingLevel currentModel="xiaomi su7-action3" carRigidBodyRef={carRef}
                 wheelSpeedRef={speedRef} levelIndex={0} levelConfigOverride={level}
-                onExitGame={ignore} onObstacleCollision={ignore} onParked={ignore} onInitTarget={ignore} />
+                onExitGame={ignore} onParked={ignore} onInitTarget={ignore} />
               {/* 独立验收样品：底座贴 Y=0，双灯沿 X 展开；远离入口通行路径和路障样品。 */}
               <ParkingStreetlamp position={[3.3, 0, 15.2]} lit={view === "streetlamp"} />
               <Telemetry bodyRef={carRef} speedRef={speedRef} onSample={handleSample} onReady={markReady} />

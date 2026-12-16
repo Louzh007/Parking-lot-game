@@ -1,5 +1,6 @@
 import { expandParkingLayoutToSpots, type GameLevel } from "../../config/gameLevels";
 import type { Period } from "../../config/drivingEnvironment";
+import { median } from "../../config/districtMedian";
 import { cards, CAMERA_HOLD_MS, type ScreenMode, type ScreenAction } from "./cockpitState";
 import { createAlbumArt } from "./albumArt";
 import { drawRadarCar } from "./radarCar";
@@ -29,7 +30,7 @@ function text(c: Context, value: string, x: number, y: number, size: number,
 }
 
 // Draw static bays once. The marker alone follows the car, north is -Z.
-export function createLotMap(level: GameLevel, targets: string) {
+export function createLotMap(level: GameLevel, targets: string, bonusStarCollected: boolean) {
   const map = document.createElement("canvas");
   map.width = 540;
   map.height = 540;
@@ -55,6 +56,11 @@ export function createLotMap(level: GameLevel, targets: string) {
     c.restore();
   }
   if (level.districtLot) {
+    const { left, right, radius } = median;
+    c.fillStyle = "#637d96";
+    c.beginPath();
+    c.roundRect(left-radius, -radius, right-left+2*radius, 2*radius, radius);
+    c.fill();
     for (const z of [-5.87, 5.82]) {
       for (let i=-3; i<=3; i++) rect([i*2,0,z],1.1,.10,0,"#92aec9");
     }
@@ -71,6 +77,9 @@ export function createLotMap(level: GameLevel, targets: string) {
     rect(spot.position, w*.93, d*.96, spot.rotation[1], active ? green : "#7096bc");
     if (!active) rect(spot.position, w*.77, d*.86, spot.rotation[1], "#2a425a");
     else text(c, "P", spot.position[0], spot.position[2], Math.min(w*1.05, d*.8), "#002f26");
+  }
+  if (level.bonusStarPos && !bonusStarCollected) {
+    text(c, "★", level.bonusStarPos[0], level.bonusStarPos[2], 1.45, "#ffd54a");
   }
   return { map, scale, title: level.bgm?.split("/").pop()?.replace(/\.mp3$/i, "").replaceAll("%20", " ") || "TokyoDrift" };
 }

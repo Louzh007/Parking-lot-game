@@ -5,7 +5,9 @@ import {
   Vignette,
   wrapEffect,
 } from "@react-three/postprocessing";
-import { BlendFunction, BloomEffect as PostprocessingBloom } from "postprocessing";
+import { useLayoutEffect, useRef } from "react";
+import { useThree } from "@react-three/fiber";
+import { type EffectComposer as Composer, BlendFunction, BloomEffect as PostprocessingBloom } from "postprocessing";
 
 class ParkingBloomEffect extends PostprocessingBloom {
   constructor(options: ConstructorParameters<typeof PostprocessingBloom>[0]) {
@@ -25,9 +27,14 @@ class ParkingBloomEffect extends PostprocessingBloom {
 const ParkingBloom = wrapEffect(ParkingBloomEffect, { blendFunction: BlendFunction.ADD });
 
 export function BloomEffect({ isGameMode }: { isGameMode: boolean }) {
+  const composer = useRef<Composer>(null);
+  const dpr = useThree(state => state.viewport.dpr);
+  const { width, height } = useThree(state => state.size);
+  // The wrapper handles CSS resizes only. Match the HDR targets on DPR changes too.
+  useLayoutEffect(() => { composer.current?.setSize(width, height, false); }, [width, height, dpr]);
   const SceneBloom = isGameMode ? ParkingBloom : Bloom;
   return (
-    <EffectComposer multisampling={4}>
+    <EffectComposer ref={composer} multisampling={4}>
       <SceneBloom intensity={0.75} mipmapBlur luminanceThreshold={7} />
       <ToneMapping />
       <Vignette offset={.32} darkness={isGameMode ? .41 : 0} />

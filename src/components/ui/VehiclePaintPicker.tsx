@@ -2,9 +2,15 @@ import { getVehicleConfig, getVehiclePaint } from "../../config/vehicles";
 import { useApp } from "../state";
 import "./VehiclePaintPicker.css";
 
-export function VehiclePaintPicker({ currentModel, compact = false }: { currentModel: string; compact?: boolean }) {
+export interface VehiclePaintProps {
+  currentModel: string;
+  paintId?: string;
+  onSelectPaint?: (id: string) => void;
+}
+
+export function VehiclePaintPicker({ currentModel, paintId, onSelectPaint, compact = false }: VehiclePaintProps & { compact?: boolean }) {
   const vehicle = getVehicleConfig(currentModel);
-  const paint = useApp((state) => getVehiclePaint(vehicle.id, state.paintByVehicle[vehicle.id]));
+  const paint = useApp((state) => getVehiclePaint(vehicle.id, paintId ?? state.paintByVehicle[vehicle.id]));
   const setVehiclePaint = useApp((state) => state.setVehiclePaint);
 
   return (
@@ -18,7 +24,7 @@ export function VehiclePaintPicker({ currentModel, compact = false }: { currentM
             aria-label={option.label}
             aria-pressed={paint.id === option.id}
             title={option.label}
-            onClick={() => setVehiclePaint(vehicle.id, option.id)}
+            onClick={() => onSelectPaint ? onSelectPaint(option.id) : setVehiclePaint(vehicle.id, option.id)}
           >
             <span aria-hidden="true" style={{
               background: `radial-gradient(circle at 28% 20%, ${option.flake}, ${option.color} 48%, ${option.perl})`,

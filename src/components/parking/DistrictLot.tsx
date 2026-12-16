@@ -1,12 +1,14 @@
 import { useEffect, useMemo } from "react";
-import { RigidBody, CuboidCollider, useRapier } from "@react-three/rapier";
+import { RigidBody, ConvexHullCollider, useRapier } from "@react-three/rapier";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { barrierMaterials } from "./concreteMaterials";
 import { getParkingPaintMaterial } from "./parkingAsphalt";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
+import { median, medianHull } from "../../config/districtMedian";
 
-const islands = [[-4.02, 4.3], [2.88, 6.84]];
+const span = median.right - median.left;
+const center = (median.right + median.left) / 2;
 
 function combine(parts: THREE.BufferGeometry[]) {
   const result = mergeGeometries(parts)!;
@@ -48,20 +50,31 @@ function markings() {
 function paving() {
   const parts: THREE.BufferGeometry[] = [];
   const stones: THREE.BufferGeometry[] = [];
-  for (const [cx,w] of islands) {
-    const count = Math.round(w/.87);
-    for (let i=0; i<count; i++) {
-      const slab = new THREE.BoxGeometry(w/count-.012,.105,1.02);
-      slab.translate(cx+(i+.5-count/2)*w/count,.0525,0);
-      parts.push(slab);
+  const { left, right, radius, segments, height, pavingHeight } = median;
+  const inner = radius - .11;
+  const count = Math.round(span / .87);
+  const step = span / count;
+  // A continuous bed under the expansion joints, including the former central gap.
+  parts.push(new THREE.BoxGeometry(span, pavingHeight-.008, radius*2-.01)
+    .translate(center, (pavingHeight-.008)/2, 0));
+  for (let i=0; i<count; i++) {
+    const x = left + (i+.5)*step;
+    parts.push(new THREE.BoxGeometry(step-.008, .008, inner*2).translate(x, pavingHeight-.004, 0));
+    for (const sign of [-1, 1]) {
+      stones.push(new THREE.BoxGeometry(step-.006, height, radius-inner)
+        .translate(x, height/2, sign*(radius+inner)/2));
     }
-    for (const s of [-1,1]) {
-      parts.push(new THREE.CylinderGeometry(.50,.51,.105,12,1,false,s < 0 ? Math.PI : 0,Math.PI).translate(cx+s*w/2,.0525,0));
-      for (let i=0; i<count; i++) {
-        stones.push(new THREE.BoxGeometry(w/count-.009,.125,.109)
-          .translate(cx+(i+.5-count/2)*w/count,.0625,s*.498));
-      }
-    }
+  }
+  for (const x of [left, right]) {
+    const start = x === left ? Math.PI : 0;
+    parts.push(new THREE.CylinderGeometry(inner, inner, pavingHeight, segments, 1, false, start, Math.PI)
+      .translate(x, pavingHeight/2, 0));
+    // Split the top normals from the side walls to match the straight kerbstones.
+    const outerTop = new THREE.Vector2(radius, height), innerTop = new THREE.Vector2(inner, height);
+    const edge = new THREE.LatheGeometry([
+      new THREE.Vector2(radius, 0), outerTop, outerTop, innerTop, innerTop, new THREE.Vector2(inner, 0),
+    ], segments, start, Math.PI);
+    stones.push(edge.translate(x, 0, 0));
   }
   return { pads: combine(parts), curbs: combine(stones) };
 }
@@ -83,6 +96,7 @@ function MedianLight({ x, brightness }: { x: number; brightness: number }) {
 
 export default function DistrictLot() {
   const { rapier } = useRapier();
+  const hull = useMemo(medianHull, []);
   const light = getLighting(useDrivingEnvironment());
   const geometry = useMemo(() => ({ ...markings(), ...paving() }), []);
   const materials = useMemo(() => {
@@ -103,10 +117,10 @@ export default function DistrictLot() {
 
   return (
     <group name="district-median">
-      {islands.map(([x,w]) => <mesh key={x} rotation-x={-Math.PI/2} position={[x,.003,0]}>
-        <planeGeometry args={[w+1.65,1.86]} />
+      <mesh rotation-x={-Math.PI/2} position={[center,.003,0]}>
+        <planeGeometry args={[span+1.65,1.86]} />
         <shaderMaterial transparent depthWrite={false}
-          uniforms={{ span: { value: w } }}
+          uniforms={{ span: { value: span }, radius: { value: median.radius } }}
           vertexShader={`
             varying vec2 pos;
             void main() {
@@ -116,13 +130,13 @@ export default function DistrictLot() {
           `}
           fragmentShader={`
             varying vec2 pos;
-            uniform float span;
+            uniform float span, radius;
             void main() {
               float d = length(vec2(max(abs(pos.x)-span*.5,0.),pos.y));
-              gl_FragColor = vec4(.007,.005,.004,.72*(1.-smoothstep(.48,.76,d)));
+              gl_FragColor = vec4(.007,.005,.004,.72*(1.-smoothstep(radius-.07,radius+.21,d)));
             }
           `} />
-      </mesh>)}
+      </mesh>
       <mesh geometry={geometry.yellow} material={materials.yellow} receiveShadow />
       <mesh geometry={geometry.white} material={materials.white} receiveShadow />
       <mesh geometry={geometry.pads} material={materials.concrete} receiveShadow castShadow />
@@ -130,10 +144,9 @@ export default function DistrictLot() {
         <meshStandardMaterial color="#aca390" roughness={.85} />
       </mesh>
       <RigidBody type="fixed" colliders={false} userData={{ type: "parking-structure", part: "road-curb" }}>
-        {islands.map(([x,w]) => <CuboidCollider key={x} position={[x,.073,0]}
-          args={[w/2+.37,.073,.55]} activeCollisionTypes={rapier.ActiveCollisionTypes.ALL} />)}
+        <ConvexHullCollider args={[hull]} activeCollisionTypes={rapier.ActiveCollisionTypes.ALL} />
       </RigidBody>
-      {[-5.36, 2.49].map(x => <MedianLight key={x} x={x} brightness={light.windows} />)}
+      {light.windows > 0 && median.lamps.map(x => <MedianLight key={x} x={x} brightness={light.windows} />)}
       <pointLight position={[-10.9, 2.8, 1.3]} intensity={light.windows*49}
         distance={6.8} decay={2} color="#ffce88" />
       <pointLight position={[-1.1, 2.9, -10.48]} intensity={light.windows*83}

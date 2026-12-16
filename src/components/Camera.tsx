@@ -35,6 +35,9 @@ export function Camera({
   const scene = useThree((state) => state.scene);
   const camera = useThree((state) => state.camera);
 
+  // Maintain enough horizontal room for the full side profile in portrait.
+  const framing = useThree(({ size }) => MathUtils.clamp(1.18 * size.height / size.width, 1, 3.1));
+
   const carRef = useRef<Object3D | null>(null);
   const cameraOffsetRef = useRef(new Vector3());
   const dynamicCameraOffsetRef = useRef(new Vector3());
@@ -99,7 +102,7 @@ export function Camera({
     const view = CAMERA_VIEWS[currentCamera];
     if (!view) return;
 
-    const rotatedOffset = rotateOffsetByCarDirection(view.offset, direction);
+    const rotatedOffset = rotateOffsetByCarDirection(view.offset, direction).multiplyScalar(framing);
     const carPos = targetNode.getWorldPosition(tempCarPosRef.current);
     const nextCameraPos = tempNewCamPosRef.current.copy(carPos).add(rotatedOffset);
 
@@ -115,7 +118,7 @@ export function Camera({
 
     cameraOffsetRef.current.copy(rotatedOffset);
     dynamicCameraOffsetRef.current.copy(rotatedOffset);
-  }, [controls, currentModel, currentCamera, propDirection, scene]);
+  }, [controls, currentModel, currentCamera, propDirection, scene, framing]);
 
   useEffect(() => {
     carRef.current = scene.getObjectByName("car_center_point") as Object3D;

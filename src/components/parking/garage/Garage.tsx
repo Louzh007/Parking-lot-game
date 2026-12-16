@@ -89,7 +89,7 @@ function structure(level:GameLevel){
     high(x,2.65,z,.16,.066,.14,black);
     high(x,2.6,z,.105,.045,.091,target?0x16ff67:0xff2a12,0,3.3);
   }
-  // Follow the west aisle past the end of the B row, then reverse into A.
+  // Align the arrow with the gap between the two rows.
   function arrow(x:number,z:number,yaw:number) {
     const dx=Math.sin(yaw), dz=Math.cos(yaw);
     box(x,.003,z,.135,.004,1.25,white,yaw);
@@ -99,7 +99,10 @@ function structure(level:GameLevel){
     }
   }
   arrow(-2.21,6.92,-Math.PI/2);
-  arrow(-2.33,.25,Math.PI/2);
+  const a = bays.find(bay => bay.id === "A-1")!;
+  const b = bays.find(bay => bay.id === "B-6")!;
+  const aisleZ = (a.position[2] + a.spotDepth!/2 + b.position[2] - b.spotDepth!/2) / 2;
+  arrow(-2.33,aisleZ,Math.PI/2);
   for(const bay of bays){
     if (bay.id==="A-1"||bay.id==="B-1") high(0,2.71,bay.position[2],16,.06,.06,metal);
   }

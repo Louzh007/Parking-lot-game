@@ -2,6 +2,7 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { getLighting, useDrivingEnvironment } from "../../../config/drivingEnvironment";
+import { sailingYacht } from "./sailingYacht";
 import Whale from "./Whale";
 import {
   LANDING, NOSE_ENTRY, NOSE_X, SEA_HEIGHT, SPLASH_X, TAIL_ENTRY, TAIL_X,
@@ -54,7 +55,7 @@ const fragment = /* glsl */ `
   uniform vec3 haze, sky, horizon, sun, key;
   uniform sampler2D ripples;
   uniform vec2 origin;
-  uniform vec4 events, centres;
+  uniform vec4 events, centres, yacht;
   uniform float whaleX;
 
   float wake(vec2 d, float age, float intensity, float chop) {
@@ -88,6 +89,20 @@ const fragment = /* glsl */ `
     float edge=1.-smoothstep(.1,1.0,coast+.63*a.z+.35*b.z);
     float breaker=smoothstep(.82,1.19,sin(crest)+.6*a.z+.49*b.z+.36*c.z);
     float foam=max(edge,breaker*(1.-smoothstep(1.,8.,coast)));
+    // Wake and hull shadow share the sea's existing ripple samples.
+    vec2 offset=p-yacht.xy;
+    if (dot(offset,offset)<81.) {
+      vec2 hull=vec2(dot(offset,yacht.zw),dot(offset,vec2(-yacht.w,yacht.z)));
+      float chop=.42*b.z+.32*c.y;
+      float shade=1.-smoothstep(.23,1.,length(hull*vec2(.36,.79))+chop);
+      color*=1.-.52*shade;
+      float age=2.1-hull.x;
+      float width=min(.79,.52*age)+.15*age;
+      float wash=1.-smoothstep(.03,.38,abs(abs(hull.y)-width+chop));
+      float churn=smoothstep(3.7,4.4,age)*(1.-smoothstep(.12,1.1,abs(hull.y)+chop));
+      float trail=smoothstep(0.,.6,age)*(1.-smoothstep(2.,9.,age));
+      foam=max(foam,clamp((wash+.62*churn)*trail*(.63+chop),0.,1.));
+    }
     vec2 local=p-origin;
     if(breach>events.x && breach<events.y+2.6 && abs(local.y)<9.) {
       float chop = .78*b.z+.51*c.y;
@@ -106,36 +121,13 @@ const fragment = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-// A distant two-sail cutter, one indexed mesh. Disappear in the horizon haze before wrapping.
-function Sailboat() {
-  const boat=useRef<THREE.Mesh>(null);
-  const geometry=useMemo(()=>{
-    const g=new THREE.BufferGeometry();
-    g.setAttribute("position",new THREE.Float32BufferAttribute([
-      -1.3,.15,0, 1.3,.15,0, .95,-.16,0, -.9,-.16,0,
-      -.12,.25,0, -.12,2.67,0, -1.13,.25,0,
-      -.055,.25,0, -.055,2.35,0, 1.07,.25,0,
-    ],3));
-    g.setIndex([0,1,2,2,3,0,4,5,6,7,8,9]);
-    const colors=[...Array(4).fill([.035,.077,.135]),...Array(3).fill([1,.88,.7]),...Array(3).fill([.89,.43,.27])];
-    g.setAttribute("color",new THREE.Float32BufferAttribute(colors.flat(),3));
-    g.computeVertexNormals();
-    return g;
-  },[]);
-  useEffect(()=>()=>geometry.dispose(),[geometry]);
-  useFrame(({clock})=>{
-    if(!boat.current) return;
-    const t=clock.elapsedTime;
-    const x=(t*.32+54)%170-84;
-    boat.current.position.set(x,-.79+.053*Math.sin(t*1.13), -49-Math.max(0,Math.abs(x)-35)**1.48);
-    boat.current.rotation.z=.04*Math.sin(t*.85);
-  });
-  return <mesh ref={boat} geometry={geometry}><meshLambertMaterial side={THREE.DoubleSide} vertexColors /></mesh>;
-}
-
 export default function Sea({ celebrating }: { celebrating: boolean }) {
   const weather=useDrivingEnvironment();
+  const boat=useRef<THREE.Mesh>(null);
+  const geometry=useMemo(sailingYacht,[]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
   const uniforms=useMemo(()=>({
+    yacht:{value:new THREE.Vector4()},
     origin:{value:new THREE.Vector2(WHALE_X,WHALE_Z)},whaleX:{value:0},
     events:{value:new THREE.Vector4(TAKEOFF,LANDING,NOSE_ENTRY,TAIL_ENTRY)},
     centres:{value:new THREE.Vector4(WAKE_X,SPLASH_X,NOSE_X,TAIL_X)},
@@ -152,13 +144,27 @@ export default function Sea({ celebrating }: { celebrating: boolean }) {
     uniforms.brightness.value=weather.period==="night" ? .13 : weather.rain ? .52 : .95;
     uniforms.reach.value=light.distance;
   },[uniforms,weather]);
-  useFrame(({clock})=>{uniforms.t.value=clock.elapsedTime;});
+  useFrame(({clock})=>{
+    const t=clock.elapsedTime;
+    uniforms.t.value=t;
+    if (!boat.current) return;
+    // Stay east of the entire breach and spray, even on the return leg.
+    const a=.042*t-.85;
+    const x=27+10*Math.sin(a), z=-47+6*Math.cos(a);
+    const yaw=Math.atan2(6*Math.sin(a),10*Math.cos(a));
+    const heave=.079*Math.sin(z*1.32-t*1.24+Math.sin(x*.52))+.044*Math.sin(x*.7+z*2.33-t*1.67);
+    boat.current.position.set(x,SEA_HEIGHT+heave*.65,z);
+    boat.current.rotation.set(.065+.025*Math.sin(t*1.24),yaw,.02*Math.sin(t*1.67),"YXZ");
+    uniforms.yacht.value.set(x,z,Math.cos(yaw),-Math.sin(yaw));
+  });
   return <>
     <mesh position={[0,SEA_HEIGHT,-164.55]} rotation-x={-Math.PI/2}>
       <planeGeometry args={[600,300,96,180]} />
       <shaderMaterial uniforms={uniforms} vertexShader={vertex} fragmentShader={fragment} />
     </mesh>
-    <Sailboat />
+    <mesh ref={boat} geometry={geometry}>
+      <meshLambertMaterial side={THREE.DoubleSide} vertexColors />
+    </mesh>
     <Whale celebrating={celebrating} elapsed={uniforms.breach} whaleX={uniforms.whaleX} />
   </>;
 }

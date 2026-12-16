@@ -53,11 +53,23 @@ export function HUDPreview() {
       />
       <Logo isGameMode />
       <GameHUD wallet={3000} collisionCount={0} difficultyStars={2}
-        winText="就这样吧，算你过了" loseText="不是，这都倒不进去吗"
-        winSubText="TM 第一次出险就给了个侧方停车" loseSubText="小胡，明年保费给他涨个5000"
-        timeLimitSec={100} remainingTime={remainingTime} targetSpotId="B-3"
-        currentLevelIndex={1} maxUnlockedLevelIndex={3} currentLevel={2} totalLevels={6}
-        gameResult={result} onRetry={() => { setResult(null); setRemainingTime(59); }}
+        winText="藤原拓海来了吗" loseText="请问你开过车吗"
+        winSubText="这地方还可以啊" loseSubText="给我整无语了"
+        timeLimitSec={60} remainingTime={remainingTime}
+        currentLevelIndex={1} maxUnlockedLevelIndex={4} currentLevel={2} totalLevels={7}
+        hasBonusStar bonusStarCollected
+        winStarSummary={{
+          merged: { passed: true, noHit: true, bonusStar: true, cockpit: false },
+          achievedThisRun: { noHit: true, bonusStar: true, cockpit: false },
+          newlyLit: { noHit: false, bonusStar: true, cockpit: false },
+        }}
+        levelProgress={{
+          1: { passed: true, noHit: true, bonusStar: true, cockpit: true },
+          2: { passed: true, noHit: true, bonusStar: true, cockpit: false },
+          3: { passed: true, noHit: true, bonusStar: false, cockpit: false },
+          4: { passed: true, noHit: false, bonusStar: false, cockpit: false },
+        }}
+        gameResult={result} onRetry={() => { setResult(null); setRemainingTime(42); }}
         onExit={() => { setResult(null); setLastAction("返回展厅"); }}
         onNextLevel={() => { setResult(null); setLastAction("进入下一关"); }}
         onSelectLevel={(idx) => { setResult(null); setLastAction(`选择关卡 ${idx + 1}`); }}

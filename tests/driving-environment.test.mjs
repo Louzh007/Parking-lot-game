@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 
 // Use one Three.js instance, matching the model loader's instanceof checks.
 const require = createRequire(import.meta.url);
-const { Box3, BoxGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3 } = require("three");
+const { Box3, BoxGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } = require("three");
 async function load(path, localStorage) {
   const result = await build({ entryPoints: [path], bundle: true, packages: "external",
     format: "cjs", platform: "node", write: false, target: "node20" });
@@ -47,9 +47,51 @@ test("district bays stay inside the fence and can share lines without overlappin
   checkBayClearances(boxes, lot);
 });
 
-test("every vehicle starts beside B-1, has reversing room and fits the single target", async () => {
-  const { level, boxes } = await lotLayout(0);
+test("district lamp bases clear the mesh fence and its footing", async () => {
+  const { level } = await lotLayout(0);
+  const { median } = await load("src/config/districtMedian.ts");
+  for (const item of level.facilities.filter(item => item.kind === "fence")) {
+    assert.equal(item.position[1], median.pavingHeight);
+    for (const x of median.lamps) {
+      const gap = Math.abs(x - item.position[0]) - item.width/2;
+      assert.ok(gap > .15 + .11, `lamp at ${x} intersects a fence post`);
+    }
+  }
+});
+
+test("district median is continuous and the round ends leave the old box corners open", async t => {
+  const { median, medianHull } = await load("src/config/districtMedian.ts");
+  const R = createRequire(require.resolve("@react-three/rapier"))("@dimforge/rapier3d-compat");
+  await R.init();
+  const world = new R.World({ x: 0, y: 0, z: 0 });
+  t.after(() => world.free());
+  const curb = world.createCollider(R.ColliderDesc.convexHull(medianHull()));
+  const y = median.height/2;
+  for (let x = median.left; x < median.right; x += .05) {
+    assert.ok(curb.containsPoint({ x, y, z: median.radius-.01 }));
+  }
+  const corner = new R.Cuboid(.02, .04, .02);
+  const rotation = { x: 0, y: 0, z: 0, w: 1 };
+  for (const sign of [-1, 1]) {
+    const end = sign === -1 ? median.left : median.right;
+    for (const side of [-1, 1]) {
+      const touches = z => curb.intersectsShape(corner, { x: end + sign*.35, y, z: side*z }, rotation);
+      assert.equal(touches(.51), false);
+      assert.equal(touches(.41), true);
+    }
+    for (let i=0; i<=36; i++) {
+      const a = i*Math.PI/36;
+      const at = r => ({ x: end + sign*r*Math.sin(a), y, z: r*Math.cos(a) });
+      assert.ok(curb.containsPoint(at(median.radius-.005)));
+      assert.ok(!curb.containsPoint(at(median.radius+.005)));
+    }
+  }
+});
+
+test("every vehicle starts across the median and fits the single target", async () => {
+  const { level, boxes, lot } = await lotLayout(0);
   const { VEHICLES } = await load("src/config/vehicles.ts");
+  const { median } = await load("src/config/districtMedian.ts");
   assert.deepEqual(level.targetSpots, ["B-1"]);
   assert.equal(level.emptySpotsCount, 1);
   const target = boxes.get("B-1");
@@ -60,17 +102,49 @@ test("every vehicle starts beside B-1, has reversing room and fits the single ta
     const spawn = new Box3()
       .setFromCenterAndSize(new Vector3(centerX, 0, 0), new Vector3(2 * halfLength, 0, 2 * halfWidth))
       .applyMatrix4(new Matrix4().makeRotationY(level.initialRotY).setPosition(...level.initialPos));
+    assert.ok(lot.containsBox(spawn), label);
+    // 初始车位和车身都在中央绿化带对面，整辆车沿车道横向停放。
+    assert.ok(spawn.max.z < -median.radius, label);
+    assert.ok(Math.abs(Math.sin(level.initialRotY)) < 1e-6, label);
     assert.ok(!target.intersectsBox(spawn), label);
-    const parked = spawn.clone().translate(target.getCenter(new Vector3()).sub(spawn.getCenter(new Vector3())));
+    for (const [id, box] of boxes) {
+      assert.ok(!box.intersectsBox(spawn), `${label} starts inside ${id}`);
+    }
+    // 竖向车位需要把车身转 90° 后停进 B-1；初始朝向是沿车道横向。
+    const parked = new Box3()
+      .setFromCenterAndSize(new Vector3(), new Vector3(2 * halfLength, 0, 2 * halfWidth))
+      .applyMatrix4(new Matrix4().makeRotationY(Math.PI / 2).setPosition(
+        target.getCenter(new Vector3()).x, 0, target.getCenter(new Vector3()).z));
     assert.ok(target.containsBox(parked), label);
-    // Reserve a full car length behind both positions. Parked models are bounded by their bays.
-    const maneuver = spawn.union(parked);
+    // Reserve a full car length behind the parked position to enter the bay.
+    const maneuver = parked.clone();
     maneuver.max.z += 2 * halfLength;
     for (const [id, box] of boxes) {
       if (box === target || level.silentEmptySpots.includes(id)) continue;
       assert.ok(!maneuver.intersectsBox(box), `${label} blocked by ${id}`);
     }
   }
+});
+
+test("each campaign level starts with its own valid model and paint", async () => {
+  const { GAME_LEVELS } = await load("src/config/gameLevels.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const actual = GAME_LEVELS.map(level => {
+    const { modelId, paintId } = level.initialVehicle;
+    // Look up exact IDs so a fallback to the first car or paint cannot mask a typo.
+    const vehicle = VEHICLES.find(car => car.id === modelId);
+    const paint = vehicle?.paints.find(option => option.id === paintId);
+    return [level.label, vehicle?.label, paint?.label];
+  });
+  assert.deepEqual(actual, [
+    ["旧城区", "小米 SU7", "森林绿"],
+    ["樱花海岸", "小米 SU7", "曜石黑"],
+    ["荒漠公路", "小米 SU7 Ultra", "熔岩红"],
+    ["地下车库", "小米 YU7", "深海蓝"],
+    ["高空作业", "小米 SU7", "曜石黑"],
+    ["弗雷尔卓德", "小米 YU7", "云母白"],
+    ["远洋甲板", "小米 SU7 Ultra", "钛银"],
+  ]);
 });
 
 test("seven campaign layouts have unique bays, marked goals and room for every vehicle", async () => {
@@ -139,7 +213,7 @@ test("roof crane warns, blocks the entrance, then clears the approach to R-1", a
 test("inner hoist warns before crossing the lane, leaving a safe wait between both cranes", async () => {
   const { level, boxes } = await lotLayout(4);
   const { hitsBarrier } = await load("src/config/parkingCollision.ts");
-  const { innerCraneEvent, innerHoistX, craneEvent } = await load("src/config/roofLayout.ts");
+  const { innerCraneEvent, innerHoistX, hoistLaneWidth, craneEvent } = await load("src/config/roofLayout.ts");
   const { VEHICLES } = await load("src/config/vehicles.ts");
   assert.equal(level.silentEmptySpots?.length ?? 0, 0);
   assert.equal(boxes.size, 12);
@@ -149,7 +223,11 @@ test("inner hoist warns before crossing the lane, leaving a safe wait between bo
   assert.deepEqual(innerCraneEvent(24), innerCraneEvent(10));
   assert.equal(innerCraneEvent(14).zone, null);
   const right = boxes.get("R-1").min.x, left = boxes.get("TL-3").max.x;
-  assert.ok(Math.abs(right-left-2.68) < 1e-6);
+  assert.ok(Math.abs((right+left)/2-innerHoistX) < 1e-6);
+  assert.ok(Math.abs(right-left-hoistLaneWidth-.16) < 1e-6);
+  const [sx,,sz] = level.bonusStarPos;
+  const wall = level.walls[2];
+  assert.ok(sx > wall.position[0]+wall.args[0]/2 && sz < -3 && sz > -wall.args[2]/2);
   for (let tick = 0; tick < 140; tick++) {
     const t = tick / 10;
     const active = [craneEvent(t).zone, innerCraneEvent(t).zone].filter(Boolean);
@@ -172,27 +250,22 @@ test("inner hoist warns before crossing the lane, leaving a safe wait between bo
   }
 });
 
-test("either hoist stops on contact, keeps its pose and resumes independently when clear", async () => {
-  const { createHoists, advanceHoist } = await load("src/config/roofLayout.ts");
-  const { hitsBarrier, barrierDepth } = await load("src/config/parkingCollision.ts");
+test("both hoists detect a descending load and side contact but allow passage under a raised load", async () => {
+  const { createHoists, advanceHoist, hoistLanes, loadHalfWidth } = await load("src/config/roofLayout.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
   const { VEHICLES } = await load("src/config/vehicles.ts");
-  for (const { footprint } of VEHICLES) for (const i of [0,1]) {
-    const pair = createHoists(), load = pair[i], other = pair[1-i];
-    const t = i ? 10 : 4;
-    const x = load.sample(t).zone[0] - footprint.halfLength - footprint.centerX + .02;
-    const touching = zone => hitsBarrier(x,0,0,footprint,Infinity,[zone]);
-    for (const h of pair) advanceHoist(h,t,touching);
-    const pose = structuredClone(load.pose);
-    const depth = dx => barrierDepth(x+dx,0,0,footprint,Infinity,[pose.zone]);
-    assert.ok(depth(.1) > depth(0) && depth(0) > 0 && depth(-.1) < 0);
-    for (const h of pair) advanceHoist(h,2,touching);
-    assert.ok(load.stopped && !other.stopped);
-    assert.deepEqual(load.pose,pose);
-    assert.equal(load.elapsed,t);
-    assert.equal(other.elapsed,t+2);
-    advanceHoist(load,.02,()=>false);
-    assert.ok(!load.stopped);
-    assert.deepEqual(load.pose,load.sample(t+.02));
+  for (const { footprint } of VEHICLES) for (const [i, x] of hoistLanes.entries()) {
+    const hoist = createHoists()[i];
+    const contact = (t, carX, z) => advanceHoist(hoist, t + i*6,
+      zone => hitsBarrier(carX,z,0,footprint,Infinity,[zone]));
+    assert.equal(contact(1, x, -2.5), false);
+    assert.ok(hoist.pose.warning);
+    assert.equal(contact(2.2, x, -2.5), true);
+    const edge = x - loadHalfWidth - footprint.halfLength - footprint.centerX;
+    assert.equal(contact(4, edge-.01, 0), false);
+    assert.equal(contact(4, edge+.01, 0), true);
+    assert.equal(contact(4, x, 2.5), false);
+    assert.equal(contact(8, x, 2.5), false);
   }
 });
 
@@ -523,9 +596,8 @@ test("desert light and material variants leave the city defaults intact", async 
   assert.equal(sand, getParkingAsphaltMaterial(true));
 });
 
-test("coast bays meet at 45 degrees and only nose-in parking faces the sea", async () => {
+test("coast bays meet at 45 degrees with S-3 as the sole target", async () => {
   const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
-  const { headingMatches } = await load("src/config/drivingChallenges.ts");
   const level = GAME_LEVELS[1];
   const row = expandParkingLayoutToSpots(level).filter(s => s.id.startsWith("S-"));
   assert.deepEqual(level.targetSpots, ["S-3"]);
@@ -538,9 +610,47 @@ test("coast bays meet at 45 degrees and only nose-in parking faces the sea", asy
       const pitch = (spot.position[0]-row[i-1].position[0]) * Math.cos(yaw);
       assert.ok(Math.abs(pitch-spot.spotWidth) < 1e-6);
     }
-    assert.ok(headingMatches(yaw+Math.PI/2,level.goalHeading));
-    assert.ok(!headingMatches(yaw-Math.PI/2,level.goalHeading));
-    assert.ok(headingMatches(yaw-Math.PI/2));
+  }
+});
+
+test("coast thins interior parked cars without removing perimeter cars", async () => {
+  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
+  const level = GAME_LEVELS[1];
+  const spots = expandParkingLayoutToSpots(level);
+  const ids = new Set(spots.map(spot => spot.id));
+  const empties = new Set(level.silentEmptySpots ?? []);
+  assert.ok(empties.size > 0);
+  assert.equal(level.targetSpots[0], "S-3");
+  assert.ok(!empties.has("S-3"));
+  for (const id of empties) assert.ok(ids.has(id), id);
+  // 外圈四排以及中央三排最外侧车辆都必须继续有占位车。
+  const perimeter = spots
+    .filter(spot => /^[SWEP]-/.test(spot.id) || /^(U|N|M)-(1|10)$/.test(spot.id))
+    .map(spot => spot.id);
+  for (const id of perimeter) assert.ok(!empties.has(id), id);
+  for (const id of ["M-2", "M-3"]) assert.ok(!empties.has(id), id);
+  assert.equal(spots.length - empties.size - level.emptySpotsCount, 40);
+});
+
+test("coast divider blocks the central shortcuts and leaves the seafront lane open", async () => {
+  const { level, boxes } = await lotLayout(1);
+  const { wallZones } = await load("src/config/drivingChallenges.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const zones = wallZones(level);
+  assert.equal(zones.length, 1);
+  const [left, right, back, front] = zones[0];
+  const upper = boxes.get("U-1"), lower = boxes.get("N-1");
+  assert.ok(Math.abs(left-upper.min.x) < 1e-6);
+  assert.ok(Math.abs(right-lower.max.x) < 1e-6);
+  assert.ok(back > upper.max.z && front < lower.min.z);
+  const gap = upper.min.z - boxes.get("S-3").max.z;
+  assert.ok(gap > 2 && gap < 2.1);
+  for (const { footprint } of VEHICLES) {
+    const blocked = x => hitsBarrier(x, (back+front)/2, Math.PI/2, footprint, Infinity, zones);
+    for (let x=left; x<=right; x+=.1) assert.ok(blocked(x));
+    assert.ok(!blocked(left-.6) && !blocked(right+.6));
+    assert.ok(gap > 2*footprint.halfWidth);
   }
 });
 
@@ -627,6 +737,8 @@ test("deck launch is progress-triggered, with a six second warning and a 22 seco
   const { flightEvent, deckNotice, deckRoll, deckDrift, launchTriggerZ } = await load("src/config/drivingChallenges.ts");
   assert.equal(flightEvent(null).phase,"idle");
   assert.equal(flightEvent(null).zone,null);
+  assert.equal(deckNotice(flightEvent(null),true,18),"");
+  assert.match(deckNotice(flightEvent(null),false,12),/避险/);
   assert.ok(launchTriggerZ < 12 && launchTriggerZ > 8);
   for (let i=0;i<6;i++) {
     const f = flightEvent(i);
@@ -647,6 +759,29 @@ test("deck launch is progress-triggered, with a six second warning and a 22 seco
   assert.equal(Math.abs(deckDrift(1,0)), 0);
 });
 
+test("deck warning expires without a hit, and the wing reaches a car later than the nose", async () => {
+  const { flightEvent, flightContact, warningSeconds } = await load("src/config/drivingChallenges.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const at = z => flightEvent(warningSeconds + Math.sqrt((42-z)/10));
+  for (const { footprint } of VEHICLES) {
+    const contact = (from, to, x, z=0) => flightContact(from, to, x, z, Math.PI/2, footprint);
+    assert.equal(contact(flightEvent(5.99), flightEvent(6), 0), null);
+    assert.equal(contact(at(10), at(6), 0), null);
+    const nose = contact(at(6), at(3), 0);
+    assert.ok(nose && nose.z > 4.9 && nose.z < 5.1);
+    for (const side of [-1, 1]) {
+      const x = side * 2.55;
+      assert.equal(contact(at(6), at(3), x), null);
+      // Both endpoints are clear at low frame rates. The swept path still hits.
+      const wing = contact(at(2), at(-4), x);
+      assert.ok(wing && Math.abs(wing.z) < .4);
+      assert.equal(contact(at(2), at(-4), side * 4.1), null);
+      assert.equal(contact(at(-4), at(-8), x), null);
+    }
+    assert.equal(contact(at(-60), at(-66), 0, -70), null);
+  }
+});
+
 test("deck has one through lane, separated refuges and one tight reverse parallel bay", async () => {
   const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
   const { hitsBarrier } = await load("src/config/parkingCollision.ts");
@@ -656,7 +791,6 @@ test("deck has one through lane, separated refuges and one tight reverse paralle
   const level = GAME_LEVELS[6];
   const spots = expandParkingLayoutToSpots(level);
   assert.deepEqual(level.targetSpots, ["B-3"]);
-  assert.ok(level.reverseEntry && level.goalHeading === Math.PI/2);
   assert.equal(level.silentEmptySpots?.length ?? 0,0);
   assert.equal(spots.length,10);
   const [tx,,tz] = spots.find(s => s.id === "B-3").position;
@@ -786,7 +920,7 @@ for (const [index, theme, targets, zones] of [
         // Follow the left aisle past the junction, then back along the cross aisle.
         for (let u=0; u>=-6.45; u-=.05) assert.ok(!blocked(u,8,Math.PI), label);
         for (let v=8; v>=-2; v-=.05) assert.ok(!blocked(-6.45,v), label);
-        for (let u=-5.8; u<=.7; u+=.05) assert.ok(!blocked(u,-.15,Math.PI), label);
+        for (let u=-5.8; u<=2.85; u+=.05) assert.ok(!blocked(u,-.31,Math.PI), label);
         assert.ok(blocked(0,-8.25), "mall entrance");
         assert.ok(blocked(northern.strayCart.x,northern.strayCart.z), "shopping cart");
       }
@@ -794,26 +928,63 @@ for (const [index, theme, targets, zones] of [
   });
 }
 
-test("garage and roof require reversing into the target, allow centring and reset after leaving", async () => {
+test("all targets accept both headings for each vehicle, and reject crossing the side line", async () => {
   const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
-  const { reverseInBay } = await load("src/config/drivingChallenges.ts");
-  for (const [index,goal] of [[3,-Math.PI/2],[4,Math.PI]]) {
-    const level = GAME_LEVELS[index];
-    assert.equal(level.reverseEntry, true);
-    assert.equal(level.goalHeading, goal);
-    const spot = expandParkingLayoutToSpots(level).find(s => s.id === level.targetSpots[0]);
-    const [x,,z] = spot.position;
-    const width = spot.spotWidth ?? level.spotWidth;
-    const sample = (entered,speed,distance=0,yaw=goal) => reverseInBay(entered,
-      x + distance*Math.cos(goal), z - distance*Math.sin(goal), yaw, speed, goal, spot, width, spot.spotDepth);
-    assert.equal(sample(false,.04),false);
-    assert.equal(sample(false,0),false);
-    assert.equal(sample(false,-.04,0,goal + Math.PI),false);
-    assert.equal(sample(false,-.04),true);
-    assert.equal(sample(true,.02,.12),true);
-    assert.equal(sample(true,0,.12),true);
-    assert.equal(sample(true,.06,spot.spotDepth/2 + .01),false);
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const { carCornersFullyInsideSpot } = await load("src/components/parking/parkingFit.ts");
+  for (const level of GAME_LEVELS) {
+    const targets = expandParkingLayoutToSpots(level).filter(s => level.targetSpots.includes(s.id));
+    for (const spot of targets) {
+      const width = spot.spotWidth ?? level.spotWidth;
+      const yaw = spot.rotation[1];
+      for (const { footprint: { centerX, halfLength, halfWidth }, label } of VEHICLES) {
+        for (const sign of [-1, 1]) {
+          const pose = new Matrix4().makeRotationY(yaw + sign*Math.PI/2).setPosition(...spot.position);
+          const corners = [-1,1].flatMap(x => [-1,1].map(z =>
+            new Vector3(centerX+x*halfLength,0,z*halfWidth).applyMatrix4(pose)));
+          const inside = () => carCornersFullyInsideSpot(corners,spot.position,spot.rotation,
+            width,spot.spotDepth,new Quaternion(),new Vector3());
+          assert.ok(inside(), level.label + label);
+          const offset = width/2 - halfWidth + .02;
+          for (const corner of corners) corner.add(new Vector3(Math.cos(yaw)*offset,0,-Math.sin(yaw)*offset));
+          assert.ok(!inside(), level.label + label);
+        }
+      }
+    }
   }
+});
+
+test("garage aisle stays aligned all the way to the low walls at A-6", async () => {
+  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
+  const spots = expandParkingLayoutToSpots(GAME_LEVELS[3]);
+  for (let i=1; i<=6; i++) {
+    const a = spots.find(s => s.id === `A-${i}`);
+    const b = spots.find(s => s.id === `B-${7-i}`);
+    const gap = b.position[2] - a.position[2] - (a.spotDepth + b.spotDepth)/2;
+    assert.ok(Math.abs(gap - 1.28) < 1e-6);
+  }
+  for (const wall of GAME_LEVELS[3].walls) {
+    assert.equal(wall.position[1], wall.args[1]/2);
+    assert.equal(wall.args[1], .54);
+  }
+});
+
+test("garage contacts report the struck wall only, with no feedback outside it", async () => {
+  const { GAME_LEVELS } = await load("src/config/gameLevels.ts");
+  const { garageBarriers } = await load("src/config/northernLots.ts");
+  const { wallZones } = await load("src/config/drivingChallenges.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { getVehicleConfig } = await load("src/config/vehicles.ts");
+  const level = GAME_LEVELS[3];
+  const { footprint } = getVehicleConfig(level.initialVehicle.modelId);
+  const zones = [...garageBarriers, ...wallZones(level)];
+  const contacts = [];
+  const hit = (x,z,yaw) => hitsBarrier(x,z,yaw,footprint,Infinity,zones,
+    i => contacts.push(i - garageBarriers.length));
+  assert.ok(!hit(2.8,-.31,0));
+  assert.ok(hit(2.86,-.31,0));
+  assert.ok(hit(0,-6.36,-Math.PI/2));
+  assert.deepEqual(contacts,[1,0]);
 });
 
 test("ice increases stopping distance in both gears across frame rates", async () => {
@@ -864,4 +1035,99 @@ test("ice retains lateral inertia at speed but recovers grip at the bays and sto
   assert.ok(slide > decay && decay > 0);
   assert.equal(lateralVelocity(slide,0,0,slip,1/60), 0);
   assert.equal(lateralVelocity(slide,.03,0,0,1/60), 0);
+});
+
+test("player shadow substitutes stay lightweight and follow each vehicle footprint", async () => {
+  const { vehicleShadow } = await load("src/components/vehicleShadow.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  for (const vehicle of VEHICLES) {
+    const mesh = vehicleShadow(vehicle);
+    mesh.computeBoundingBox();
+    const { min, max } = mesh.boundingBox;
+    const { centerX, halfLength, halfWidth } = vehicle.footprint;
+    assert.ok(mesh.index.count / 3 < 500, vehicle.label);
+    assert.ok(Math.abs(min.y) < .01 && max.y > .6 && max.y < .85);
+    assert.ok(Math.abs(max.x - centerX - halfLength) < .15);
+    assert.ok(Math.abs(min.x - centerX + halfLength) < .15);
+    assert.ok(Math.abs(max.z - halfWidth) < .08 && Math.abs(min.z + halfWidth) < .08);
+    mesh.dispose();
+  }
+});
+
+test("asphalt worker pixels match the synchronous fallback used without Worker support", async () => {
+  const { bakeAsphalt, PARKING_ASPHALT } = await load("src/components/parking/asphaltPixels.ts");
+  const { prepareAsphalt, getParkingAsphaltMaterial } = await load("src/components/parking/parkingAsphalt.ts");
+  prepareAsphalt();
+  const surface = getParkingAsphaltMaterial();
+  const pixels = bakeAsphalt();
+  for (const [texture, data] of [[surface.map,pixels.color], [surface.normalMap,pixels.normal],
+    [surface.roughnessMap,pixels.roughness]]) {
+    assert.equal(data.byteLength, PARKING_ASPHALT.detailResolution ** 2 * 4);
+    assert.deepEqual(texture.image.data, data);
+  }
+  assert.equal(pixels.weather.byteLength, PARKING_ASPHALT.weatherResolution ** 2 * 4);
+});
+
+test("every campaign level places a reachable floating bonus star clear of parked cars and barriers", async () => {
+  const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const { wallZones } = await load("src/config/drivingChallenges.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { snowRails, garageBarriers } = await load("src/config/northernLots.ts");
+  const { carrierBarriers } = await load("src/config/carrierLayout.ts");
+  const { roofBarriers } = await load("src/config/roofLayout.ts");
+
+  for (const level of GAME_LEVELS) {
+    assert.ok(Array.isArray(level.bonusStarPos), `level ${level.id} has bonusStarPos`);
+    const [sx, sy, sz] = level.bonusStarPos;
+    assert.ok(sy >= 0.4 && sy <= 1.1, `level ${level.id} star height ${sy}`);
+    if (level.boundary) {
+      const half = (level.boundary.size - (level.boundary.thickness ?? 0)) / 2;
+      assert.ok(Math.abs(sx) < half - 0.6 && Math.abs(sz) < half - 0.6, `level ${level.id} star inside fence`);
+    }
+    const spots = expandParkingLayoutToSpots(level);
+    const emptyIds = new Set([...level.targetSpots, ...(level.silentEmptySpots ?? [])]);
+    for (const spot of spots) {
+      if (emptyIds.has(spot.id)) continue;
+      const size = new Vector3(spot.spotWidth ?? level.spotWidth, 1, spot.spotDepth);
+      const matrix = new Matrix4().makeRotationY(spot.rotation[1]).setPosition(...spot.position);
+      const box = new Box3().setFromCenterAndSize(new Vector3(), size).applyMatrix4(matrix);
+      assert.ok(!box.containsPoint(new Vector3(sx, 0, sz)), `level ${level.id} star clear of parked spot ${spot.id}`);
+    }
+    const fixed = level.theme === "iceland" ? snowRails
+      : level.theme === "garage" ? garageBarriers
+      : level.theme === "carrier" ? carrierBarriers
+      : level.theme === "roof" ? roofBarriers : [];
+    const barriers = [...fixed, ...wallZones(level)];
+    for (const { label, footprint } of VEHICLES) {
+      const canTouch = [0, Math.PI / 2, Math.PI, -Math.PI / 2].some(
+        (yaw) => !hitsBarrier(sx, sz, yaw, footprint, Infinity, barriers),
+      );
+      assert.ok(canTouch, `level ${level.id} star reachable by ${label}`);
+    }
+  }
+});
+
+test("three-star progress merges multi-run achievements cumulatively per level", async () => {
+  const { countLevelStars, mergeLevelWinProgress } = await load("src/config/levelProgress.ts");
+  let map = {};
+
+  // Run 1: passed with collision, no bonus star, exterior camera -> passed ✓ + 0 stars (3 hollow)
+  const r1 = mergeLevelWinProgress(map, 1, { noHit: false, bonusStar: false, cockpit: false });
+  map = r1.nextMap;
+  assert.equal(r1.summary.merged.passed, true);
+  assert.equal(countLevelStars(r1.summary.merged), 0);
+
+  // Run 2: collected bonus star + no collision -> 2 stars lit
+  const r2 = mergeLevelWinProgress(map, 1, { noHit: true, bonusStar: true, cockpit: false });
+  map = r2.nextMap;
+  assert.equal(countLevelStars(r2.summary.merged), 2);
+  assert.deepEqual(r2.summary.newlyLit, { noHit: true, bonusStar: true, cockpit: false });
+
+  // Run 3: dedicated cockpit run (even with 1 bump & skipping bonus star) -> merges to full 3 stars!
+  const r3 = mergeLevelWinProgress(map, 1, { noHit: false, bonusStar: false, cockpit: true });
+  map = r3.nextMap;
+  assert.equal(countLevelStars(r3.summary.merged), 3);
+  assert.deepEqual(r3.summary.merged, { passed: true, noHit: true, bonusStar: true, cockpit: true });
+  assert.deepEqual(r3.summary.newlyLit, { noHit: false, bonusStar: false, cockpit: true });
 });

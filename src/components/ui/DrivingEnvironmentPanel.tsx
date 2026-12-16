@@ -1,6 +1,7 @@
 import { GAME_LEVELS } from "../../config/gameLevels";
+import { countLevelStars, type LevelProgressMap } from "../../config/levelProgress";
 import { useId } from "react";
-import { RiHazeLine, RiMoonClearLine, RiRainyLine, RiSunFoggyLine, RiSunLine, RiTimeLine } from "react-icons/ri";
+import { RiArrowDownSLine, RiHazeLine, RiMoonClearLine, RiRainyLine, RiSunFoggyLine, RiSunLine, RiTimeLine } from "react-icons/ri";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
 import { AudioSettingsPanel } from "./AudioMixer";
 
@@ -23,14 +24,14 @@ export function DrivingEnvironmentIcon() {
 export interface LevelPicker {
   levelIndex: number;
   maxUnlockedLevelIndex: number;
+  levelProgress?: LevelProgressMap;
   onSelect: (index: number) => void;
 }
 
 export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; levelPicker?: LevelPicker }) {
   const group = useId();
   const theme = levelPicker ? GAME_LEVELS[levelPicker.levelIndex]?.theme : undefined;
-  const indoor = theme === "garage";
-  const polarNight = theme === "iceland";
+  const fixedWeather = theme === "garage" || theme === "iceland";
   const noRain = theme === "desert";
   const { period, rain, setPeriod, setRain } = useDrivingEnvironment();
 
@@ -39,16 +40,22 @@ export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; level
       {levelPicker && <label className="game-level-choice">
         切换关卡
         <select value={levelPicker.levelIndex} onChange={event => levelPicker.onSelect(Number(event.target.value))}>
-          {GAME_LEVELS.map((level, index) => (
-            <option key={level.id} value={index} disabled={index > levelPicker.maxUnlockedLevelIndex}>
-              {String(index + 1).padStart(2, "0")} · {level.districtLot ? "旧城区" : level.label}
-            </option>
-          ))}
+          {GAME_LEVELS.map((level, index) => {
+            const rec = levelPicker.levelProgress?.[level.id];
+            const stars = countLevelStars(rec);
+            const starBadge = rec?.passed
+              ? ` ✓ ${"★".repeat(stars)}${"☆".repeat(3 - stars)}`
+              : "";
+            return (
+              <option key={level.id} value={index} disabled={index > levelPicker.maxUnlockedLevelIndex}>
+                {String(index + 1).padStart(2, "0")} · {level.districtLot ? "旧城区" : level.label}{starBadge}
+              </option>
+            );
+          })}
         </select>
+        <RiArrowDownSLine size={18} aria-hidden="true" />
       </label>}
-      {indoor ? <div className="game-settings-section">地下车库使用室内照明</div>
-        : polarNight ? <div className="game-settings-section">冰岛极夜：固定为极光夜晚</div>
-        : <>
+      {!fixedWeather && <>
       <div className="game-settings-section">
         <h2 id={group}><RiTimeLine size={17} aria-hidden="true" />时段</h2>
         <div className="game-periods" role="radiogroup" aria-labelledby={group}>

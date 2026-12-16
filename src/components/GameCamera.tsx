@@ -49,7 +49,7 @@ export function GameCamera({
 }: GameCameraProps) {
   const film = useRef(0);
   const controls = useRef<CameraControlsImpl>(null);
-  const { camera, gl } = useThree();
+  const { camera, gl, size } = useThree();
   const originalProjection = useMemo(() => {
     if (!(camera instanceof PerspectiveCamera)) return null;
     let baseline = CAMERA_PROJECTIONS.get(camera);
@@ -64,10 +64,10 @@ export function GameCamera({
   const ice = theme === "iceland", indoor = theme === "garage";
   const wide = ice || indoor || carrier || roof || districtLot || theme === "desert" || theme === "coast";
   const orbitPosition = useRef(
-    ice ? new Vector3(2.35, 6.45, 8.28)
-    : indoor ? new Vector3(-2.65, 6.18, 7.16)
-    : carrier ? new Vector3(1.45, 9.45, 9.6)
-    : roof ? new Vector3(-7.5, 5.5, 6.35)
+    ice ? new Vector3(2.35, 5, 8.28)
+    : indoor ? new Vector3(-2.65, 4, 7.16)
+    : carrier ? new Vector3(1.19, 7, 7.91)
+    : roof ? new Vector3(-6.11, 4, 5.17)
     : theme === "coast" ? new Vector3(4.95, 3.17, 7.66)
     : theme === "desert" ? new Vector3(2.2, 5.17, 8.28)
     : districtLot ? new Vector3(5.48, 5.50, 6.35) : new Vector3(3.2, 2.45, 5.25)
@@ -85,11 +85,17 @@ export function GameCamera({
 
   useLayoutEffect(() => {
     if (!(camera instanceof PerspectiveCamera)) return;
-    film.current = 0;
-    camera.fov = cameraMode === "cockpit" ? 70 : ice ? 50 : indoor ? 48 : carrier ? 49 : roof ? 46 : 40;
+    // Keep the parking space in view on narrow screens without moving through walls.
+    const cockpit = cameraMode === "cockpit";
+    const baseFov = cockpit ? 70 : ice ? 50 : indoor ? 48 : carrier ? 49 : roof ? 46 : 40;
+    const scale = Math.max(1, size.height / size.width);
+    const portraitFov = 2 * Math.atan(Math.tan(MathUtils.degToRad(baseFov / 2)) * scale);
+    camera.fov = Math.min(cockpit ? 96 : 86, MathUtils.radToDeg(portraitFov));
     camera.near = cameraMode === "cockpit" ? 0.015 : originalProjection!.near;
     camera.updateProjectionMatrix();
-  }, [camera, cameraMode, originalProjection, roof, carrier, ice, indoor, celebrating]);
+  }, [camera, cameraMode, originalProjection, roof, carrier, ice, indoor, celebrating, size.width, size.height]);
+
+  useLayoutEffect(() => { film.current = 0; }, [celebrating]);
 
   useLayoutEffect(() => () => {
     if (!(camera instanceof PerspectiveCamera) || !originalProjection) return;

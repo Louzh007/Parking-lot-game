@@ -20,6 +20,9 @@ function ease(t: number) {
 }
 
 export const innerHoistX = -.45;
+export const hoistLaneWidth = 1.44;
+// 黄格两侧各留 0.08，车位线、占位车和吊物共用同一条通道中线。
+export const innerAisleHalfWidth = hoistLaneWidth / 2 + .08;
 export const hoistLanes = [hoistX, innerHoistX] as const;
 export const cranePeriod = 14;
 
@@ -41,18 +44,16 @@ export const innerCraneEvent = (seconds: number) => hoistPose(seconds + cranePer
 
 export function createHoists() {
   return [craneEvent, innerCraneEvent].map(sample => ({
-    sample, elapsed: 0, stopped: false, pose: sample(0),
+    sample, elapsed: 0, pose: sample(0),
   }));
 }
 
 export type Hoists = ReturnType<typeof createHoists>;
 
-// The stopped load keeps its exact height and position. Its own clock resumes
-// only once the vehicle is clear, with no catch-up jump or change to its neighbour.
-export function advanceHoist(hoist: Hoists[number], dt: number,
+// Only a lowered load can hit the car. The hatch and the warning are safe.
+export function advanceHoist(hoist: Hoists[number], seconds: number,
   overlaps: (zone: NonNullable<typeof hoist.pose.zone>) => boolean) {
-  if (hoist.stopped && hoist.pose.zone && overlaps(hoist.pose.zone)) return;
-  hoist.elapsed += dt;
-  hoist.pose = hoist.sample(hoist.elapsed);
-  hoist.stopped = !!hoist.pose.zone && overlaps(hoist.pose.zone);
+  hoist.elapsed = seconds;
+  hoist.pose = hoist.sample(seconds);
+  return hoist.pose.zone !== null && overlaps(hoist.pose.zone);
 }

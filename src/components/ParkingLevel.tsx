@@ -14,15 +14,23 @@ import React, {
   useRef,
 } from "react";
 import { useFrame } from "@react-three/fiber";
-import { headingMatches, reverseInBay } from "../config/drivingChallenges";
-import { RigidBody, CuboidCollider, type RapierRigidBody, type CollisionEnterPayload } from "@react-three/rapier";
+import {
+  RigidBody,
+  CuboidCollider,
+  ConvexHullCollider,
+  type RapierRigidBody,
+  type CollisionEnterPayload,
+} from "@react-three/rapier";
 import { Text, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { FloatingBonusStar } from "./parking/FloatingBonusStar";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   GAME_LEVELS,
   isScenicLot,
   expandParkingLayoutToSpots,
   PARKING_SPOT_DEPTH,
+  type ParkingSpotDef,
   type PropObstacleConfig,
   type PropObstacleKind,
   type GameLevel,
@@ -31,7 +39,9 @@ import { getVehicleConfig } from "../config/vehicles";
 import { useDrivingEnvironment } from "../config/drivingEnvironment";
 import { wallMaterial } from "./parking/concreteMaterials";
 import DistrictLot from "./parking/DistrictLot";
+import { carCornersFullyInsideSpot } from "./parking/parkingFit";
 import { parkedCarContact } from "./parking/parkedCarContact";
+import { parkedCarHullPoints, transformParkedCarHullPoints } from "./parking/parkedCarCollider";
 import ParkingFence from "./parking/ParkingFence";
 import ParkingFacility from "./parking/ParkingFacility";
 import ParkingCarport from "./parking/ParkingCarport";
@@ -43,11 +53,6 @@ import {
   getParkingPaintMaterial,
   updateParkingRain,
 } from "./parking/parkingAsphalt";
-
-/** 浮点容差：角点在边界上也算在内 */
-const EPS = 1e-3;
-/** 车位旋转转四元数时复用，避免每帧 new Euler */
-const _spotEulerForParking = new THREE.Euler();
 
 /** 共享几何体与材质，减少大量车位/障碍车/墙体的重复显存分配与状态切换 */
 const UNIT_BOX_GEOMETRY = new THREE.BoxGeometry(1, 1, 1);
@@ -70,36 +75,6 @@ const PROP_HIT_MATERIAL = new THREE.MeshStandardMaterial({
   emissiveIntensity: 1.2,
   roughness: 0.6,
 });
-
-/** 世界坐标下四角是否全部落在车位局部 XZ 矩形内（含边界；Y 不参与，只看平面停车） */
-function carCornersFullyInsideSpot(
-  cornersWorld: THREE.Vector3[],
-  spotPos: [number, number, number],
-  spotRot: [number, number, number],
-  spotWidth: number,
-  spotDepth: number,
-  invSpotQuat: THREE.Quaternion,
-  delta: THREE.Vector3,
-): boolean {
-  const hw = spotWidth / 2 + EPS;
-  const hd = spotDepth / 2 + EPS;
-  const cx = spotPos[0];
-  const cz = spotPos[2];
-  // 世界偏移变到车位局部：local = inverse(q_spot) * (world - center)
-  _spotEulerForParking.set(spotRot[0], spotRot[1], spotRot[2], "XYZ");
-  invSpotQuat.setFromEuler(_spotEulerForParking).invert();
-
-  for (let i = 0; i < 4; i++) {
-    const c = cornersWorld[i];
-    delta.set(c.x - cx, 0, c.z - cz);
-    delta.applyQuaternion(invSpotQuat);
-    // 与 ParkingSpotLines 里局部 X=宽、Z=深 一致
-    if (Math.abs(delta.x) > hw || Math.abs(delta.z) > hd) {
-      return false;
-    }
-  }
-  return true;
-}
 
 // =================================================================
 // --- 车辆配置---
@@ -210,183 +185,119 @@ interface ParkingLevelProps {
   wheelSpeedRef: React.RefObject<number>;
   levelIndex: number; // 改为必填，用于回调
   onExitGame: () => void;
-  onObstacleCollision: () => void; // ← 新增：告知 App 撞到障碍车了
   onParked: (levelIdx: number) => void; // ← 改为接收关卡索引
   onInitTarget: (id: string) => void; // ← 新增：告知 App 目标车位 ID
   /** 自定义试玩时直接传入关卡；不写仍按 levelIndex 读取官方关卡 */
   levelConfigOverride?: GameLevel;
   /** 开启后只有停进绿色目标车位才算成功 */
   fixedZones?: readonly (readonly [number, number, number, number])[];
+  hitWall?: number | null;
+  onWallHit?: (index: number) => void;
   targetOnly?: boolean;
+  onCollectBonusStar?: () => void;
 }
 
 // =================================================================
 // --- 车位线 ---
 // =================================================================
-const ParkingSpotLines = ({
-  spotNumber,
-  showStop,
-  position,
-  rotation,
-  isTarget,
-  spotWidth, // 从关卡 / 车位定义传入（与停车判定矩形宽一致）
-  spotDepth, // 车位进深（与停车判定矩形深一致）
-}: {
-  spotNumber: string;
-  showStop: boolean;
-  position: [number, number, number];
-  rotation: [number, number, number];
-  isTarget: boolean;
-  spotWidth: number;
-  spotDepth: number;
-}) => {
-  const lineWidth = 0.052;
-  const lineHeight = 0.001;
-  const spotLineMaterial = useMemo(() => getParkingPaintMaterial("spot"), []);
+// 预先把局部坐标烘到关卡空间，保留白漆着色器的世界坐标磨损和雨水采样。
+// 白线、挡轮条和目标虚线按材质各合并一次，编号和透明光晕单独绘制。
+function buildSpotLines(level: GameLevel, spots: ParkingSpotDef[], targets: ReadonlySet<number>) {
+  const paint: THREE.BufferGeometry[] = [], stops: THREE.BufferGeometry[] = [], dashes: THREE.BufferGeometry[] = [];
+  const numbered = !isScenicLot(level);
+  const extras: React.ReactNode[] = [];
+  const pose = new THREE.Matrix4();
+  const rotation = new THREE.Euler();
+  function box(batch: THREE.BufferGeometry[], x: number, y: number, z: number, w: number, h: number, d: number) {
+    batch.push(new THREE.BoxGeometry(w,h,d).translate(x,y,z).applyMatrix4(pose));
+  }
+  spots.forEach((spot, index) => {
+    const width = spot.spotWidth ?? level.spotWidth;
+    const depth = spot.spotDepth ?? level.spotDepth ?? PARKING_SPOT_DEPTH;
+    const target = targets.has(index);
+    pose.makeRotationFromEuler(rotation.set(...spot.rotation)).setPosition(...spot.position);
+    for (const side of [-1,1]) box(paint,side*width/2,.0005,0,.052,.001,depth);
+    if (numbered) {
+      box(paint,0,.0005,depth/2,width+.1,.001,.052);
+      extras.push(<group key={`label-${spot.id}`} position={spot.position} rotation={spot.rotation}>
+        <Text position={[0,.015,depth/2-.42]} rotation={[-Math.PI/2,0,0]} fontSize={.45}
+          color={target ? "#a6ff6a" : "#dedbd2"}>{spot.id}</Text>
+      </group>);
+    }
+    if (level.theme !== "garage" && level.theme !== "carrier" && level.theme !== "desert"
+      && (!level.theme || !level.silentEmptySpots?.includes(spot.id))) {
+      box(stops,0,.03,-depth/2+.2,width-.4,.06,.08);
+    }
+    if (!target) return;
+    const hw = Math.max(.2,width/2-.11), hd = Math.max(.4,depth/2-.11);
+    const corner = Math.min(.28, hw*.45);
+    const dash = (x: number, z: number, w: number, d: number) => box(dashes,x,.005,z,w,.006,d);
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      dash(sx*(hw-corner/2),sz*hd,corner,.069);
+      dash(sx*hw,sz*(hd-corner/2),.069,corner);
+    }
+    for (const alongZ of [true,false]) {
+      const length = 2*(alongZ ? hd : hw);
+      const count = Math.max(alongZ ? 2 : 1, Math.round((length-corner*2.4)/(alongZ ? .44 : .4)));
+      const span = length-corner*2.2;
+      const dashLength = Math.max(.14,span/count*.56);
+      for (let i=0; i<count; i++) {
+        const offset = span*((i+.5)/count-.5);
+        for (const side of [-1,1]) {
+          if (alongZ) dash(side*hw,offset,.069,dashLength);
+          else dash(offset,side*hd,dashLength,.069);
+        }
+      }
+    }
+    extras.push(<group key={`glow-${spot.id}`} position={spot.position} rotation={spot.rotation}>
+      <mesh rotation-x={-Math.PI/2} position-y={.004}>
+        <planeGeometry args={[2*hw+.48,2*hd+.48]} />
+        <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending}
+          uniforms={{ halfSize: { value: new THREE.Vector2(hw, hd) } }}
+          vertexShader={`
+            varying vec2 p;
+            void main() {
+              p = position.xy;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+            }
+          `}
+          fragmentShader={`
+            varying vec2 p;
+            uniform vec2 halfSize;
+            void main() {
+              vec2 q = abs(p) - halfSize;
+              float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
+              gl_FragColor = vec4(.48, 1., .075, .16 * exp(-abs(d) * 20.));
+            }
+          `}
+        />
+      </mesh>
+    </group>);
+  });
+  function merge(parts: THREE.BufferGeometry[]) {
+    return parts.length ? mergeGeometries(parts) : null;
+  }
+  return { paint: merge(paint), stops: merge(stops), dashes: merge(dashes), extras };
+}
 
-  return (
-    <group position={position} rotation={rotation}>
-      {/* 城市车场只画侧边线，入口向车道敞开。 */}
-      {spotNumber && <mesh
-        position={[0, lineHeight / 2, spotDepth / 2]}
-        scale={[spotWidth + 0.1, lineHeight, lineWidth]}
-        geometry={UNIT_BOX_GEOMETRY}
-        material={spotLineMaterial}
-        receiveShadow
-        dispose={null}
-      />}
-      {/* 左右侧边线 */}
-      <mesh
-        position={[-spotWidth / 2, lineHeight / 2, 0]}
-        scale={[lineWidth, lineHeight, spotDepth]}
-        geometry={UNIT_BOX_GEOMETRY}
-        material={spotLineMaterial}
-        receiveShadow
-        dispose={null}
-      />
-      <mesh
-        position={[spotWidth / 2, lineHeight / 2, 0]}
-        scale={[lineWidth, lineHeight, spotDepth]}
-        geometry={UNIT_BOX_GEOMETRY}
-        material={spotLineMaterial}
-        receiveShadow
-        dispose={null}
-      />
-
-      {/* 目标空位：贴地发光黄绿虚线拐角框，透出内部磨损沥青 */}
-      {isTarget && (() => {
-        const dashW = 0.069;
-        const dashH = 0.006;
-        const inset = 0.11;
-        const hw = Math.max(0.2, spotWidth / 2 - inset);
-        const hd = Math.max(0.4, spotDepth / 2 - inset);
-        const cornerLen = Math.min(0.28, hw * 0.45);
-        const zDashCount = Math.max(2, Math.round((hd * 2 - cornerLen * 2.4) / 0.44));
-        const zSpan = hd * 2 - cornerLen * 2.2;
-        const zDashLen = Math.max(0.14, (zSpan / zDashCount) * 0.56);
-        const xDashCount = Math.max(1, Math.round((hw * 2 - cornerLen * 2.4) / 0.4));
-        const xSpan = hw * 2 - cornerLen * 2.2;
-        const xDashLen = Math.max(0.14, (xSpan / xDashCount) * 0.56);
-
-        return (
-          <group position={[0, dashH / 2 + 0.002, 0]}>
-            {/* 贴地的窄光晕，保留车位中央的路面纹理。 */}
-            <mesh rotation-x={-Math.PI / 2} position-y={-.001}>
-              <planeGeometry args={[2 * hw + .48, 2 * hd + .48]} />
-              <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending}
-                uniforms={{ halfSize: { value: new THREE.Vector2(hw, hd) } }}
-                vertexShader={`
-                  varying vec2 p;
-                  void main() {
-                    p = position.xy;
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-                  }
-                `}
-                fragmentShader={`
-                  varying vec2 p;
-                  uniform vec2 halfSize;
-                  void main() {
-                    vec2 q = abs(p) - halfSize;
-                    float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.);
-                    gl_FragColor = vec4(.48, 1., .075, .16 * exp(-abs(d) * 20.));
-                  }
-                `}
-              />
-            </mesh>
-            {/* 四角 L 形拐角段 */}
-            {([-1, 1] as const).map((sx) =>
-              ([-1, 1] as const).map((sz) => (
-                <React.Fragment key={`c-${sx}-${sz}`}>
-                  <mesh
-                    position={[sx * (hw - cornerLen / 2), 0, sz * hd]}
-                    scale={[cornerLen, dashH, dashW]}
-                    geometry={UNIT_BOX_GEOMETRY}
-                    material={SPOT_TARGET_DASH_MATERIAL}
-                  />
-                  <mesh
-                    position={[sx * hw, 0, sz * (hd - cornerLen / 2)]}
-                    scale={[dashW, dashH, cornerLen]}
-                    geometry={UNIT_BOX_GEOMETRY}
-                    material={SPOT_TARGET_DASH_MATERIAL}
-                  />
-                </React.Fragment>
-              )),
-            )}
-            {/* 左右长边虚线段 */}
-            {([-1, 1] as const).map((sx) =>
-              Array.from({ length: zDashCount }, (_, idx) => {
-                const z = -zSpan / 2 + ((idx + 0.5) / zDashCount) * zSpan;
-                return (
-                  <mesh
-                    key={`z-${sx}-${idx}`}
-                    position={[sx * hw, 0, z]}
-                    scale={[dashW, dashH, zDashLen]}
-                    geometry={UNIT_BOX_GEOMETRY}
-                    material={SPOT_TARGET_DASH_MATERIAL}
-                  />
-                );
-              }),
-            )}
-            {/* 前后短边虚线段 */}
-            {([-1, 1] as const).map((sz) =>
-              Array.from({ length: xDashCount }, (_, idx) => {
-                const x = -xSpan / 2 + ((idx + 0.5) / xDashCount) * xSpan;
-                return (
-                  <mesh
-                    key={`x-${sz}-${idx}`}
-                    position={[x, 0, sz * hd]}
-                    scale={[xDashLen, dashH, dashW]}
-                    geometry={UNIT_BOX_GEOMETRY}
-                    material={SPOT_TARGET_DASH_MATERIAL}
-                  />
-                );
-              }),
-            )}
-          </group>
-        );
-      })()}
-
-      {spotNumber && <Text
-        position={[0, 0.015, spotDepth / 2 - 0.42]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        fontSize={0.45}
-        color={isTarget ? "#a6ff6a" : "#dedbd2"}
-      >
-        {spotNumber}
-      </Text>}
-
-      {/* 后边挡轮条（旧水泥灰，带投影） */}
-      {showStop && <mesh
-        position={[0, 0.03, -spotDepth / 2 + 0.2]}
-        scale={[spotWidth - 0.4, 0.06, 0.08]}
-        geometry={UNIT_BOX_GEOMETRY}
-        material={SPOT_WHEEL_STOP_MATERIAL}
-        castShadow
-        receiveShadow
-      />}
-    </group>
+const ParkingSpotLines = React.memo(function ParkingSpotLines({ level, spots, targets }: {
+  level: GameLevel; spots: ParkingSpotDef[]; targets: ReadonlySet<number>;
+}) {
+  const { paint, stops, dashes, extras } = useMemo(
+    () => buildSpotLines(level, spots, targets), [level, spots, targets],
   );
-};
+  useEffect(() => () => {
+    paint?.dispose();
+    stops?.dispose();
+    dashes?.dispose();
+  }, [paint, stops, dashes]);
+  return <>
+    {paint && <mesh geometry={paint} material={getParkingPaintMaterial("spot")} receiveShadow dispose={null} />}
+    {stops && <mesh geometry={stops} material={SPOT_WHEEL_STOP_MATERIAL} castShadow receiveShadow dispose={null} />}
+    {dashes && <mesh geometry={dashes} material={SPOT_TARGET_DASH_MATERIAL} dispose={null} />}
+    {extras}
+  </>;
+});
 
 // =================================================================
 // --- 墙体障碍物（保留动态物理碰撞推挤反馈）---
@@ -399,12 +310,14 @@ function touchesPlayer(event: CollisionEnterPayload) {
 const Wall = ({
   position,
   args,
+  hit,
   rotation = [0, 0, 0],
   fixed,
   onCollision,
 }: {
   position: [number, number, number];
   args: [number, number, number];
+  hit: boolean;
   rotation?: [number, number, number];
   fixed: boolean;
   onCollision: () => void;
@@ -426,7 +339,7 @@ const Wall = ({
       <mesh
         scale={args}
         geometry={UNIT_BOX_GEOMETRY}
-        material={wallMaterial}
+        material={hit ? PROP_HIT_MATERIAL : wallMaterial}
         castShadow
         receiveShadow
       />
@@ -481,10 +394,11 @@ function ScooterVisual() {
   return <primitive object={visual} />;
 }
 
-function PropObstacleBody({ config, half, onCollision, children, parkingSpot = false }: {
+function PropObstacleBody({ config, half, hull, children, parkingSpot = false }: {
   config: PropObstacleConfig;
   half: [number, number, number];
-  onCollision: () => void;
+  /** 传入时用贴合车身轮廓的凸包代替长方体碰撞盒；顶点需已烘焙缩放和朝向。 */
+  hull?: Float32Array;
   children: React.ReactNode;
   parkingSpot?: boolean;
 }) {
@@ -498,7 +412,7 @@ function PropObstacleBody({ config, half, onCollision, children, parkingSpot = f
   const mass = config.mass ?? PROP_DEFAULT_MASS[config.kind];
   const colliderPos: [number, number, number] = config.colliderPosition ?? [
     0,
-    half[1],
+    hull ? 0 : half[1],
     0,
   ];
 
@@ -528,8 +442,7 @@ function PropObstacleBody({ config, half, onCollision, children, parkingSpot = f
 
   const handleCollision = useCallback((event: CollisionEnterPayload) => {
     if (!touchesPlayer(event)) return;
-    onCollision();
-
+    // 碰撞计分统一由 GameCar 处理，道具侧只负责闪红。
     // 仅临时切换当前道具实例的材质，避免污染同款共享材质导致全场同款一起变红
     meshMaterialsRef.current.forEach(({ mesh }) => {
       mesh.material = PROP_HIT_MATERIAL;
@@ -544,7 +457,7 @@ function PropObstacleBody({ config, half, onCollision, children, parkingSpot = f
       });
       resetTimerRef.current = null;
     }, 400);
-  }, [onCollision]);
+  }, []);
 
   return (
     <RigidBody
@@ -560,8 +473,10 @@ function PropObstacleBody({ config, half, onCollision, children, parkingSpot = f
       restitution={parkingSpot ? 0 : 0.08}
       onCollisionEnter={handleCollision}
     >
-      <CuboidCollider args={half} position={colliderPos} />
-      {DEBUG_PROP_COLLIDERS && (
+      {hull
+        ? <ConvexHullCollider args={[hull]} position={colliderPos} />
+        : <CuboidCollider args={half} position={colliderPos} />}
+      {DEBUG_PROP_COLLIDERS && !hull && (
         <mesh position={colliderPos} raycast={() => null}>
           <boxGeometry args={[half[0] * 2, half[1] * 2, half[2] * 2]} />
           <meshBasicMaterial
@@ -581,10 +496,9 @@ function PropObstacleBody({ config, half, onCollision, children, parkingSpot = f
 }
 
 function PassengerCarObstacle({
-  config, onCollision, model = "sedan", paintColor = PARKED_CAR_NEUTRAL_PAINTS[2], spotSize,
+  config, model = "sedan", paintColor = PARKED_CAR_NEUTRAL_PAINTS[2], spotSize,
 }: {
   config: PropObstacleConfig;
-  onCollision: () => void;
   model?: string;
   paintColor?: string;
   spotSize?: { width: number; depth: number };
@@ -609,9 +523,11 @@ function PassengerCarObstacle({
     visual.rotation.y = heading;
     visual.add(clone);
     const size = new THREE.Box3().setFromObject(visual).getSize(new THREE.Vector3());
+    // 车身收窄处和圆角不再被整块长方体包住，按每款车实际网格生成凸包。
+    const hull = parkedCarHullPoints(source);
     // 先测量车身，再加接触阴影，以免改变车位缩放和碰撞盒。
     visual.add(parkedCarContact(source));
-    return { visual, size };
+    return { visual, size, hull };
   }, [scene, model, paintColor, heading]);
 
   // 特别窄的自定义车位也能放下车辆，模型和碰撞盒始终使用同一比例。
@@ -619,10 +535,15 @@ function PassengerCarObstacle({
     ? Math.min(PASSENGER_CAR_SCALE, spotSize.width * 0.94 / car.size.x, spotSize.depth * 0.94 / car.size.z)
     : PASSENGER_CAR_SCALE * (config.scale ?? 1);
   const half: [number, number, number] = [car.size.x * scale / 2, car.size.y * scale / 2, car.size.z * scale / 2];
+  const hull = useMemo(
+    () => transformParkedCarHullPoints(car.hull, scale, heading),
+    [car.hull, scale, heading],
+  );
   const visual = useMemo(() => <primitive object={car.visual} />, [car]);
   return (
     <PropObstacleBody config={{ ...config, scale }} half={config.colliderHalfExtents ?? half}
-      onCollision={onCollision} parkingSpot={Boolean(spotSize)}>
+      hull={config.colliderHalfExtents ? undefined : hull}
+      parkingSpot={Boolean(spotSize)}>
       {visual}
     </PropObstacleBody>
   );
@@ -631,15 +552,14 @@ function PassengerCarObstacle({
 const CONE_VISUAL = <TrafficCone />;
 const SCOOTER_VISUAL = <ScooterVisual />;
 
-function PropObstacleItem({ config, onCollision }: {
+function PropObstacleItem({ config }: {
   config: PropObstacleConfig;
-  onCollision: () => void;
 }) {
   if (config.kind === "lixiangbaimo") {
-    return <PassengerCarObstacle config={config} onCollision={onCollision} />;
+    return <PassengerCarObstacle config={config} />;
   }
   return <PropObstacleBody config={config}
-    half={config.colliderHalfExtents ?? PROP_DEFAULT_COLLIDER[config.kind]} onCollision={onCollision}>
+    half={config.colliderHalfExtents ?? PROP_DEFAULT_COLLIDER[config.kind]}>
     {config.kind === "xuegaotong" ? CONE_VISUAL : SCOOTER_VISUAL}
   </PropObstacleBody>;
 }
@@ -695,12 +615,14 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
   carRigidBodyRef,
   wheelSpeedRef,
   levelIndex,
-  onObstacleCollision,
   onParked,
   onInitTarget,
   levelConfigOverride,
   fixedZones,
+  hitWall,
+  onWallHit,
   targetOnly = false,
+  onCollectBonusStar,
 }) => {
   // 与当前车型的碰撞代理使用同一套底面尺寸。
   const carFootprintLocal = useMemo(() => {
@@ -811,34 +733,15 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
     }
   }, [parkingSpots, targetEmptySpotIndices, onInitTarget]);
 
-  // 碰撞处理：告知 App
-  const handleObstacleCollision = useCallback(() => {
-    const speed = Math.abs(wheelSpeedRef?.current ?? 0);
-    // 较快的撞击由 GameCar 统一结算伤害和罚款，仅在此补充低速剐蹭。
-    if (speed < 0.01 || speed > 0.05) return;
-    onObstacleCollision();
-  }, [onObstacleCollision, wheelSpeedRef]);
+  // 停稳后只检查候选车位，避免每次停车检测都重新筛选列表。
+  const candidateSpots = useMemo(() => targetOnly
+    ? parkingSpots.filter((_, index) => targetEmptySpotIndices.has(index))
+    : parkingSpots, [parkingSpots, targetEmptySpotIndices, targetOnly]);
 
-  const reversedIntoBay = useRef(false);
-  const reverseTarget = levelConfig.reverseEntry ? parkingSpots.find(s => s.id === levelConfig.targetSpots[0]) : undefined;
-
-  // 停车判定：车身碰撞盒底面四角全部落在任意车位矩形内即可
-  // 该车位的局部 XZ 矩形内（宽=spotWidth，深=spotDepth，与上面 ParkingSpotLines 一致）。
-  // 旧逻辑「离车位中心距离 < 0.8」已废弃。
+  // 只检查停稳后的车身四角，不限制车头朝向和驶入挡位。
   useFrame((state) => {
     if (!carRigidBodyRef.current) return;
-
-    const signedSpeed = wheelSpeedRef?.current ?? 0;
-    if (reverseTarget && levelConfig.goalHeading !== undefined) {
-      const body = carRigidBodyRef.current;
-      const { x, z } = body.translation();
-      const q = body.rotation();
-      reversedIntoBay.current = reverseInBay(reversedIntoBay.current, x, z, 2*Math.atan2(q.y,q.w),
-        signedSpeed, levelConfig.goalHeading, reverseTarget, reverseTarget.spotWidth ?? levelConfig.spotWidth,
-        reverseTarget.spotDepth ?? levelConfig.spotDepth ?? PARKING_SPOT_DEPTH);
-      if (!reversedIntoBay.current) return;
-    }
-    const speed = Math.abs(signedSpeed);
+    const speed = Math.abs(wheelSpeedRef?.current ?? 0);
     // 车还在动：不算停稳，不触发成功
     if (speed >= 0.001) return;
 
@@ -851,7 +754,6 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
     const t = rb.translation();
     if (Math.abs(t.y - levelConfig.initialPos[1]) > .01) return;
     const rq = rb.rotation();
-    if (!headingMatches(2 * Math.atan2(rq.y, rq.w), levelConfig.goalHeading)) return;
     carQuatRef.current.set(rq.x, rq.y, rq.z, rq.w);
     carTransRef.current.set(t.x, t.y, t.z);
 
@@ -864,10 +766,6 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
         .add(carTransRef.current);
     }
 
-    // 官方关卡和自定义地图只检查绿色目标位。
-    const candidateSpots = targetOnly
-      ? parkingSpots.filter((_, index) => targetEmptySpotIndices.has(index))
-      : parkingSpots;
     for (const spot of candidateSpots) {
       if (!spot) continue;
       const sw = spot.spotWidth ?? levelConfig.spotWidth;
@@ -910,44 +808,33 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
       ))}
 
       {/* 车位 + 障碍车 */}
+      <ParkingSpotLines level={levelConfig} spots={parkingSpots} targets={targetEmptySpotIndices} />
       {parkingSpots.map((spot, index) => {
-        const isTarget = targetEmptySpotIndices.has(index);
         const paintColor = parkedPaintBySpotIndex.get(index);
         const width = spot.spotWidth ?? levelConfig.spotWidth;
         const depth = spot.spotDepth ?? levelConfig.spotDepth ?? PARKING_SPOT_DEPTH;
+        if (!paintColor) return null;
         return (
-          <group key={spot.id}>
-            <ParkingSpotLines
-              showStop={levelConfig.theme !== "garage" && levelConfig.theme !== "carrier"
-                && levelConfig.theme !== "desert" && (!levelConfig.theme || !levelConfig.silentEmptySpots?.includes(spot.id))}
-              spotNumber={isScenicLot(levelConfig) ? "" : spot.id}
-              position={spot.position}
-              rotation={spot.rotation}
-              isTarget={isTarget}
-              spotWidth={width}
-              spotDepth={depth}
-            />
-            {paintColor && (
-              <PassengerCarObstacle
-                config={{ kind: "lixiangbaimo", position: spot.position, rotation: spot.rotation, mass: 1200 }}
-                model={(levelConfig.theme === "iceland" && (spot.id === "A-1" || spot.id === "A-6")) ||
-                  (levelConfig.districtLot && spot.id === "C-4") ||
-                  (levelConfig.theme === "roof" && spot.id === "TL-1") ||
-                  (levelConfig.theme === "garage" && spot.id === "A-5") ? "pickup"
-                  : PASSENGER_CAR_MODELS[index % PASSENGER_CAR_MODELS.length]}
-                paintColor={levelConfig.districtLot && spot.id === "A-3" ? PARKED_CAR_DARK_RED_PAINT : paintColor}
-                spotSize={{ width, depth }}
-                onCollision={handleObstacleCollision}
-              />
-            )}
-          </group>
+          <PassengerCarObstacle
+            key={spot.id}
+            config={{ kind: "lixiangbaimo", position: spot.position, rotation: spot.rotation, mass: 1200 }}
+            model={(levelConfig.theme === "iceland" && (spot.id === "A-1" || spot.id === "A-6")) ||
+              (levelConfig.districtLot && spot.id === "C-4") ||
+              (levelConfig.theme === "roof" && spot.id === "TL-1") ||
+              (levelConfig.theme === "garage" && spot.id === "A-5") ? "pickup"
+              : levelConfig.theme === "roof" && spot.id === "R-2" ? "minivan"
+              : PASSENGER_CAR_MODELS[index % PASSENGER_CAR_MODELS.length]}
+            paintColor={levelConfig.districtLot && spot.id === "A-3" ? PARKED_CAR_DARK_RED_PAINT : paintColor}
+            spotSize={{ width, depth }}
+          />
         );
       })}
 
       {/* 外围始终闭合；可编辑设施只由关卡配置决定，不给外围自动开口。 */}
       {levelConfig.boundary && <ParkingFence boundary={levelConfig.boundary} rails={levelConfig.theme === "coast" ? "steel" : levelConfig.theme === "desert"} />}
       {(levelConfig.facilities ?? []).map((facility, index) => (
-        <ParkingFacility key={`facility-${index}`} config={facility} rails={levelConfig.theme === "desert"} carRigidBodyRef={carRigidBodyRef} />
+        <ParkingFacility key={`facility-${index}`} config={facility}
+          rails={levelConfig.theme === "coast" ? "coast" : levelConfig.theme === "desert"} carRigidBodyRef={carRigidBodyRef} />
       ))}
       {(levelConfig.carports ?? []).map((carport, index) => (
         <ParkingCarport key={`carport-${index}`} {...carport} />
@@ -956,10 +843,11 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
         <Wall
           fixed={!!levelConfig.theme && levelConfig.theme !== "city"}
           key={`wall-${idx}`}
+          hit={hitWall === idx}
           position={wall.position}
           args={wall.args}
           rotation={wall.rotation}
-          onCollision={handleObstacleCollision}
+          onCollision={() => onWallHit?.(idx)}
         />
       ))}
 
@@ -967,13 +855,18 @@ const ParkingLevel: React.FC<ParkingLevelProps> = ({
         <PropObstacleItem
           key={`prop-${levelConfig.id}-${idx}-${prop.kind}`}
           config={prop}
-          onCollision={handleObstacleCollision}
         />
       ))}
+
+      {levelConfig.bonusStarPos && onCollectBonusStar && (
+        <FloatingBonusStar
+          position={levelConfig.bonusStarPos}
+          carRigidBodyRef={carRigidBodyRef}
+          onCollect={onCollectBonusStar}
+        />
+      )}
     </group>
   );
 };
-
-useGLTF.preload(SCOOTER_MODEL_PATH);
 
 export default ParkingLevel;

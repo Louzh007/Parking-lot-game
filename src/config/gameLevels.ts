@@ -1,6 +1,8 @@
 import { bayWidth, bayX, parkingZ } from "./carrierLayout";
+import { innerHoistX, innerAisleHalfWidth } from "./roofLayout";
 import { northernPerimeter } from "./northernLots";
 import { COAST_CHALLENGE } from "./coastChallenge";
+import { medianFences } from "./districtMedian";
 import type { BezierRoadConfig } from "./roads";
 
 // src/config/gameLevels.ts
@@ -217,11 +219,8 @@ export function isScenicLot(level: GameLevel) {
 }
 
 export interface GameLevel {
-  /** 入场操作提示，以及指定车头方向的车位（玩家绕 Y 轴的角度）。 */
-  challengeHint?: string;
-  goalHeading?: number;
-  /** 需倒车越过车位入口，允许入位后前移微调。 */
-  reverseEntry?: boolean;
+  /** 进入或重试时使用的车型和车漆。自定义地图沿用展厅选择。 */
+  initialVehicle?: { modelId: string; paintId: string };
   /** 未指定主题的内置关卡和编辑器地图沿用城市环境。 */
   theme?: LevelTheme;
   /** 旧城区场景同时启用安全岛、分区标线和斜俯视镜头。 */
@@ -283,6 +282,8 @@ export interface GameLevel {
   propObstacles?: PropObstacleConfig[];
   /** 是否开启空格跳跃（开启后游戏控制区会显示空格按钮） */
   enableSpaceJump?: boolean;
+  /** 场地内漂浮奖励星星的世界坐标 [x, y, z]；拾取后并成功入库可点亮第 2 颗星 */
+  bonusStarPos?: [number, number, number];
 }
 
 // =============================================================================
@@ -296,18 +297,21 @@ export const GAME_LEVELS: GameLevel[] = [
   {
     id: 1,
     label: "旧城区",
+    initialVehicle: { modelId: "xiaomi su7-action3", paintId: "green" },
     difficultyStars: 1,
     winText: "AUV 我就知道你可以的",
-    loseText: "你会玩个刁",
-    winSubText: "这还是国内吗，哪还有这么宽的车位啊",
+    loseText: "我 chovy，你会玩个",
+    winSubText: "第一关是不是太简单了",
     loseSubText: "这种不是闭着眼睛停吗",
     timeLimitSec: 60,
     bgm: "/BGM/TokyoDrift.mp3",
     wallet: 5000,
     penaltyPerHit: 1000,
     districtLot: true,
-    initialPos: [-2.3, 0, 2.66],
-    initialRotY: Math.PI / 2,
+    // 出生在中央绿化带对面的行车道上，正对空车位列，车头沿车道朝右。
+    initialPos: [0.9, 0, -5.85],
+    initialRotY: Math.PI,
+    bonusStarPos: [5.8, 0.62, 5.85],
     spotWidth: 1.8,
     targetSpots: ["B-1"],
     emptySpotsCount: 1,
@@ -322,29 +326,26 @@ export const GAME_LEVELS: GameLevel[] = [
       { kind: "yipai", idPrefix: "E", anchor: [9.45, 0, -1], count: 5, rotationY: -Math.PI/2 },
       { kind: "yipai", idPrefix: "F", anchor: [0, 0, 9.45], count: 6, rotationY: Math.PI },
     ],
-    facilities: [
-      { kind: "fence", position: [-3.5, .1, 0], width: 4.3, height: 1.15 },
-      { kind: "fence", position: [.64, .1, 0], width: 2.65, height: 1.15 },
-      { kind: "fence", position: [4.55, .1, 0], width: 2.95, height: 1.15 },
-    ],
+    facilities: medianFences,
   },
   COAST_CHALLENGE,
   {
     id: 3,
     theme: "desert",
     label: "荒漠公路",
+    initialVehicle: { modelId: "su7U2", paintId: "red" },
     difficultyStars: 2,
-    challengeHint: "留意沙尘暴，侧方停入 A-3",
-    winText: "抵达公路餐厅",
-    winSubText: "刚好赶上最后一壶咖啡。",
-    loseText: "再试一次",
-    loseSubText: "绕过锥桶，等沙尘散去再修正车尾。",
-    timeLimitSec: 100,
+    winText: "恕瑞玛 你的皇帝回来了",
+    winSubText: "开胃菜罢了",
+    loseText: "阿一古",
+    loseSubText: "我的第一次出险就给了侧方停车",
+    timeLimitSec: 60,
     bgm: "/BGM/huantaipingyang.mp3",
     wallet: 3000,
     penaltyPerHit: 1000,
     initialPos: [0, 0, 8],
     initialRotY: 0,
+    bonusStarPos: [9.6, 0.62, -9.8],
     spotWidth: 1.3,
     spotDepth: 3.2,
     targetSpots: ["A-3"],
@@ -371,29 +372,28 @@ export const GAME_LEVELS: GameLevel[] = [
   {
     id: 4,
     theme: "garage",
-    label: "地下车库 B2",
+    label: "地下车库",
+    initialVehicle: { modelId: "xiaomi-yu7", paintId: "blue" },
     difficultyStars: 3,
-    challengeHint: "从左侧绕过立柱，沿窄通道倒车入库 A-6",
-    goalHeading: -Math.PI / 2,
-    reverseEntry: true,
-    winText: "负二层到达",
-    winSubText: "记住 A 区的车位，电梯就在前面。",
-    loseText: "再试一次",
-    loseSubText: "绕过左侧立柱，车头开过路口，再沿窄通道倒向 A-6。",
+    winText: "地库车神",
+    winSubText: "地库算是给你玩明白了",
+    loseText: "满头大汗了吗",
+    loseSubText: "这种车位倒进去会好一点吧",
     timeLimitSec: 90,
     bgm: "/BGM/lixiang.mp3",
     wallet: 3000,
     penaltyPerHit: 1000,
     initialPos: [0, 0, 8],
     initialRotY: Math.PI,
+    bonusStarPos: [0, 0.62, -6.5],
     spotWidth: 1.3,
     spotDepth: 3,
     targetSpots: ["A-6"],
     emptySpotsCount: 1,
     walls: [
-      { position: [.08, 0.5, -4.63], args: [8.16, 0.8, 0.8] },
+      { position: [.08, .27, -4.63], args: [8.16, .54, .8] },
       // 墙面在 x=4.2，与加宽后边线在 x=4.0 的 A-6 保持约 0.2 的间隙。
-      { position: [4.5, 0.5, 0], args: [.6, 0.8, 9.16] },
+      { position: [4.5, .27, 0], args: [.6, .54, 9.16] },
     ],
     parkingLayout: [
       {
@@ -412,14 +412,8 @@ export const GAME_LEVELS: GameLevel[] = [
         spotWidth: 1.4,
         spotDepth: 3,
       },
-      {
-        kind: "yipai",
-        idPrefix: "B",
-        // B-1 正对目标位，封住右侧捷径；两排标线间的倒车通道再收窄到约 1.6。
-        anchor: [0, 0, 2.15],
-        count: 6,
-        rotationY: Math.PI,
-      },
+      // B 排整排对齐，直至墙边保持 1.28 的标线净距。
+      { kind: "yipai", idPrefix: "B", anchor: [0, 0, 1.83], count: 6, rotationY: Math.PI },
       // 两侧车位向中央收拢，缩窄左右绕行通道；冰岛关卡继续使用共享的 northernPerimeter。
       { kind: "yipai", idPrefix: "W", anchor: [-9, 0, 0], count: 6, rotationY: Math.PI / 2, spotWidth: 1.8, spotDepth: 3.2 },
       { kind: "yipai", idPrefix: "E", anchor: [9, 0, 0], count: 6, rotationY: -Math.PI / 2, spotWidth: 1.8, spotDepth: 3.2 },
@@ -428,21 +422,20 @@ export const GAME_LEVELS: GameLevel[] = [
   {
     id: 5,
     theme: "roof",
-    label: "云端工地",
+    label: "高空作业",
+    initialVehicle: { modelId: "xiaomi su7-action3", paintId: "black" },
     difficultyStars: 4,
-    challengeHint: "穿过入口，向左借位后倒入 R-1",
-    goalHeading: Math.PI,
-    reverseEntry: true,
-    winText: "夜班收工",
-    winSubText: "吊臂停了，城里的灯还亮着。",
-    loseText: "再试一次",
-    loseSubText: "等内场吊物通过，再向左打满，倒车回正进入 R-1。",
-    timeLimitSec: 100,
+    winText: "还可以",
+    winSubText: "我每次去医院就剩这种车位",
+    loseText: "西八",
+    loseSubText: "这地方交警也不会来吧",
+    timeLimitSec: 60,
     bgm: "/BGM/AE86.mp3",
     wallet: 3000,
     penaltyPerHit: 2000,
     initialPos: [-9, 0, 0],
     initialRotY: 0,
+    bonusStarPos: [5.7, 0.62, -3.25],
     spotWidth: 1.3,
     spotDepth: 3,
     targetSpots: ["R-1"],
@@ -457,21 +450,21 @@ export const GAME_LEVELS: GameLevel[] = [
       {
         kind: "yipai",
         idPrefix: "TL",
-        anchor: [-3.75, 0, -2.48],
+        anchor: [innerHoistX - innerAisleHalfWidth - 3 * 1.3 / 2, 0, -2.48],
         count: 3,
         rotationY: 0,
       },
       {
         kind: "yipai",
         idPrefix: "BL",
-        anchor: [-3.75, 0, 2.48],
+        anchor: [innerHoistX - innerAisleHalfWidth - 3 * 1.3 / 2, 0, 2.48],
         count: 3,
         rotationY: Math.PI,
       },
       {
         kind: "yipai",
         idPrefix: "R",
-        anchor: [2.38, 0, 0],
+        anchor: [innerHoistX + innerAisleHalfWidth + 3 / 2, 0, 0],
         count: 6,
         rotationY: -Math.PI / 2,
         along: "x",
@@ -484,19 +477,20 @@ export const GAME_LEVELS: GameLevel[] = [
   {
     id: 6,
     theme: "iceland",
-    label: "冰岛极光",
+    label: "弗雷尔卓德",
+    initialVehicle: { modelId: "xiaomi-yu7", paintId: "white" },
     difficultyStars: 4,
-    challengeHint: "冰面提前收油，两个绿框任选一个",
-    winText: "极光之夜",
-    winSubText: "车停好了，去木屋里暖暖手吧。",
-    loseText: "再试一次",
-    loseSubText: "在入口前减速，低速打方向，停进任一绿框。",
+    winText: "老司机带带我",
+    winSubText: "所有人终将臣服",
+    loseText: "你就说滑不滑",
+    loseSubText: "下来推会不会好一点",
     timeLimitSec: 90,
     bgm: "/BGM/F1.mp3",
     wallet: 3000,
     penaltyPerHit: 3000,
     initialPos: [0, 0, 8],
     initialRotY: 0,
+    bonusStarPos: [9.6, 0.62, -2.7], // 右侧 E-5 空位
     spotWidth: 1.3,
     spotDepth: 3,
     enableSpaceJump: true,
@@ -538,20 +532,19 @@ export const GAME_LEVELS: GameLevel[] = [
     id: 7,
     theme: "carrier",
     label: "远洋甲板",
+    initialVehicle: { modelId: "su7U2", paintId: "silver" },
     difficultyStars: 4,
-    challengeHint: "驶入跑道，右转向前方行驶",
-    goalHeading: Math.PI/2,
-    reverseEntry: true,
-    winText: "七关通关",
-    winSubText: "从旧城区一路开到海上，最后一个车位也拿下了。",
-    loseText: "再试一次",
-    loseSubText: "预警时把整车移出黄线，战机通过后倒入左侧 B-3。",
-    timeLimitSec: 100,
+    winText: "有点东西",
+    winSubText: "海神九考，这是第七考",
+    loseText: "这你不炸了吗",
+    loseSubText: "预警时把车开出黄线",
+    timeLimitSec: 60,
     bgm: "/BGM/TokyoDrift.mp3",
     wallet: 3000,
     penaltyPerHit: 2000,
     initialPos: [6.1, 0, 18],
     initialRotY: Math.PI,
+    bonusStarPos: [-4.1, 0.62, -6.75],
     spotWidth: bayWidth,
     spotDepth: 2.98,
     targetSpots: ["B-3"],

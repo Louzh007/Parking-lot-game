@@ -1,8 +1,9 @@
 import { deckDrift, iceSlip, iceSteering, lateralVelocity, rollingSpeed } from "../config/drivingChallenges";
-import { barrierDepth, hitsBarrier } from "../config/parkingCollision";
+import { hitsBarrier } from "../config/parkingCollision";
+import { createVehicleContacts, DAMAGE_SPEED } from "./parking/vehicleContacts";
 import { soundEvent } from "../audio/events";
-import { useCallback, useRef, useState, useEffect, useMemo } from "react";
-import { useGLTF, Html } from "@react-three/drei";
+import { useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { Vector3 } from "three";
 import { useApp, useInputStore, runtimeVehicleState } from "./state";
@@ -10,9 +11,10 @@ import { CarPaintMaterial } from "../Carpaint/CarPaintMaterial";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { RigidBody, MeshCollider } from "@react-three/rapier";
-import { getVehicleConfig, getVehiclePaint, VEHICLES } from "../config/vehicles";
+import { getVehicleConfig, getVehiclePaint } from "../config/vehicles";
 import { useDrivingEnvironment } from "../config/drivingEnvironment";
 import { createSteeringWheel } from "./steeringWheel";
+import { vehicleShadow } from "./vehicleShadow";
 import { createVehicleLights } from "./vehicleLights";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
 
@@ -47,16 +49,19 @@ function guardVehicleMaterial(shader) {
 
 const GameCar = ({
   currentModel = "xiaomi su7-action3",
+  paintId = /** @type {string | undefined} */ (undefined),
   cameraMode = "orbit",
   carVisualRef = /** @type {import("react").RefObject<THREE.Group | null> | null} */ (null),
   keyPressed = undefined,
   enableSpaceJump = false,
-  challenge = { theme: "", hazards: { current: /** @type {(import("../config/drivingChallenges").Zone | null)[]} */ ([]) }, clock: { current: 0 } },
+  challenge = { theme: "", clock: { current: 0 }, fatalHit: { current: false } },
   frozen = false,
   fixedEdge = 0,
+  onBarrierHit = /** @type {((index: number) => void) | undefined} */ (undefined),
   fixedZones = /** @type {readonly (readonly [number, number, number, number])[] | undefined} */ (undefined),
   health,
   onCollision,
+  onScrape = /** @type {(() => void) | undefined} */ (undefined),
   setWheelSpeed,
   setChetoufangxiang = undefined,
   carRBRef, // 从 App 传入，供 ParkingLevel 读取碰撞/位置信息
@@ -64,9 +69,14 @@ const GameCar = ({
   initialRotY = 0, // 新增：初始旋转
 }) => {
   const wheelSpeedRef = useRef(0);
+  const contacts = useMemo(createVehicleContacts, []);
+  const lastBarrier = useRef(-1);
+  const reportBarrier = (index) => {
+    if (lastBarrier.current !== index) onBarrierHit?.(index);
+    lastBarrier.current = index;
+  };
   const lateral = useRef(0);
   const iceSteer = useRef(0);
-  const hitDuringPass = useRef(new Set());
   const tempVec3 = useRef(new THREE.Vector3()); // 预分配 Vector3 减少 GC
   const upAxisRef = useRef(new THREE.Vector3(0, 1, 0));
   const sideVecRef = useRef(new THREE.Vector3());
@@ -104,24 +114,20 @@ const GameCar = ({
   const handleCollision = (event) => {
     const otherBody = event.other.rigidBody;
     if (otherBody?.userData?.type === "ground") return;
-    stopAtObstacle(otherBody?.userData);
+    stopAtObstacle(otherBody?.userData, otherBody?.handle);
   };
 
-  const stopAtObstacle = (obstacle) => {
-
-    // 获取当前车速计算伤害
+  const stopAtObstacle = (obstacle, handle) => {
     const speed = Math.abs(wheelSpeedRef.current);
-    if (speed > .009) soundEvent({ type: "contact", speed, surface: obstacle?.part });
     const isParkingStructure = obstacle?.type === "parking-structure";
-
-    const minSpeedForDamage = 0.05;
-    if (speed > minSpeedForDamage || isParkingStructure) {
-      // 新增的固定围栏/柱子也拦住低速挪车；扣款沿用原来的速度阈值。
-      if (speed > minSpeedForDamage) {
-        const damage = Math.floor(speed * 50);
-        onCollision(damage);
-      }
-
+    const contact = contacts.record(worldPos.current, wheelSpeedRef.current, isParkingStructure ? undefined : handle);
+    if (contact) {
+      soundEvent({ type: "contact", speed, surface: obstacle?.part });
+      if (contact === "impact") onCollision(Math.floor(speed * 50));
+      else onScrape?.();
+    }
+    // 去重仅影响计分和音效，重复顶墙时仍要停车回退。
+    if (speed > DAMAGE_SPEED || isParkingStructure) {
       // 💥 碰撞瞬间停车：逻辑 1
       lateral.current = 0;
       iceSteer.current = 0;
@@ -163,14 +169,15 @@ const GameCar = ({
   // 动态加载模型
   const vehicle = getVehicleConfig(currentModel);
   const { scene: loadedScene } = useGLTF(vehicle.modelPath);
+  const { scene: activeHullRoot } = useGLTF(vehicle.hullPath);
+  const shadow = useMemo(() => vehicleShadow(vehicle), [vehicle]);
+  useEffect(() => () => shadow.dispose(), [shadow]);
   const lowBeam = useDrivingEnvironment((state) => state.period !== "day" || state.rain);
   const { scene, lights } = useMemo(() => {
     const scene = cloneVehicleScene(loadedScene);
     return { scene, lights: createVehicleLights(scene) };
   }, [loadedScene]);
   useEffect(() => () => disposeVehicleScene(scene), [scene]);
-  const { scene: activeHullRoot } = useGLTF(vehicle.hullPath);
-
   const mergedHullGeometry = useMemo(() => {
     const geoms = [];
     activeHullRoot.updateWorldMatrix(true, true);
@@ -186,7 +193,7 @@ const GameCar = ({
   }, [activeHullRoot]);
   useEffect(() => () => mergedHullGeometry?.dispose(), [mergedHullGeometry]);
 
-  const paint = useApp((state) => getVehiclePaint(vehicle.id, state.paintByVehicle[vehicle.id]));
+  const paint = useApp((state) => getVehiclePaint(vehicle.id, paintId ?? state.paintByVehicle[vehicle.id]));
   const paintRef = useRef(paint);
   paintRef.current = paint;
 
@@ -206,7 +213,8 @@ const GameCar = ({
 
   // 车辆参数
   const jiasudu = 0.003;
-  const MAX_WHEEL_SPEED = 0.3;
+  // 码表把轮速 0.79 显示为 120 km/h；远洋甲板单独放宽到 68 km/h。
+  const MAX_WHEEL_SPEED = challenge.theme === "carrier" ? 0.79 * 68 / 120 : 0.3;
   const TURN_ANGLE = 0.01;
   const WHEEL_RADIUS = vehicle.wheelRadius;
   const zhouju = vehicle.wheelbase;
@@ -244,11 +252,12 @@ const GameCar = ({
     youhoulun: useRef(null),
   };
 
+  const wheels = Object.values(wheelRefs);
   const carbodyMaterialsRef = useRef([]);
   const glassMaterialRef = useRef(null);
 
-  // 初始化：找到模型中的轮胎节点和材质
-  useEffect(() => {
+  // 首帧前设置材质，避免透明车窗先编译一次折射程序。
+  useLayoutEffect(() => {
     if (!modelRef.current) return;
 
     carbodyMaterialsRef.current = [];
@@ -263,7 +272,7 @@ const GameCar = ({
 
     modelRef.current.traverse((node) => {
       if (node.isMesh) {
-        node.castShadow = true;
+        node.castShadow = false;
         node.receiveShadow = true;
       }
 
@@ -278,6 +287,12 @@ const GameCar = ({
 
       const visitMaterial = (material, slotIndex) => {
         if (!material) return;
+        // SU7's black, zero-thickness glazing transmits essentially no RGB.
+        // Alpha and environment reflections keep the tint without rendering
+        // the entire opaque scene into an extra refraction buffer each frame.
+        if (material.transmission > 0 && (material.name === "Car_window4" || material.name === "toumingboli")) {
+          material.transmission = 0;
+        }
         const hasTireNormalMap = material.name === "tire" && material.normalMap;
         if ((hasTireNormalMap || material.transmission > 0) &&
             material.onBeforeCompile !== guardVehicleMaterial) {
@@ -446,28 +461,10 @@ const GameCar = ({
     )
       return;
 
-    if (frozen) return;
+    if (frozen || challenge.fatalHit.current) return;
     const activeKeys = getActiveKeys();
-    const { theme, clock, hazards } = challenge;
+    const { theme, clock } = challenge;
     const slip = theme === "iceland" ? iceSlip(worldPos.current.z, wheelSpeedRef.current) : 0;
-    // A moving object can hit a stationary car. Charge once per crossing and
-    // keep the controls available so the player can back away.
-    for (let i = 0; i < hazards.current.length; i++) {
-      const zone = hazards.current[i];
-      if (!zone) {
-        hitDuringPass.current.delete(i);
-        continue;
-      }
-      if (hitDuringPass.current.has(i) || !hitsBarrier(worldPos.current.x, worldPos.current.z,
-        worldRotY.current, vehicle.footprint, Infinity, [zone])) continue;
-      hitDuringPass.current.add(i);
-      lateral.current = 0;
-      iceSteer.current = 0;
-      syncSpeed(0);
-      soundEvent({ type: "contact", speed: .24, surface: "fence" });
-      onCollision(10, theme === "carrier");
-      return;
-    }
 
     // 帧率无关：以 60fps 为基准进行步长归一化，避免低帧机器车速变慢
     const dt = Math.min(delta, 1 / 30);
@@ -520,10 +517,10 @@ const GameCar = ({
 
     // ---- 旋转轮胎（纯视觉，改本地旋转完全没问题）----
     if (wheelSpeedRef.current !== 0) {
-      Object.values(wheelRefs).forEach((wheel) => {
+      for (const wheel of wheels) {
         if (wheel.current)
           wheel.current.rotation.z -= wheelSpeedRef.current * step;
-      });
+      }
     }
 
     // ---- 转向（纯视觉，改前轮父级本地旋转）----
@@ -599,6 +596,7 @@ const GameCar = ({
     }
 
     // 在计算新位置之前，记录当前有效位置
+    contacts.beginStep(worldPos.current, wheelSpeedRef.current);
     lastValidPos.current.copy(worldPos.current);
     lastValidRotY.current = worldRotY.current;
 
@@ -655,26 +653,11 @@ const GameCar = ({
       worldPos.current.x += deckDrift(clock.current, wheelSpeedRef.current) * step;
     }
 
-    // Contact has already been charged. Keep the stopped load solid, but
-    // allow the car to pull away or slide out from under a side impact.
-    if (theme === "roof") {
-      for (const i of hitDuringPass.current) {
-        const zone = hazards.current[i];
-        if (!zone) continue;
-        const depth = (pos, yaw) => barrierDepth(pos.x, pos.z, yaw, vehicle.footprint, Infinity, [zone]);
-        const next = depth(worldPos.current, worldRotY.current);
-        if (next >= 0 && next > depth(lastValidPos.current, lastValidRotY.current) + 1e-8) {
-          worldPos.current.copy(lastValidPos.current);
-          worldRotY.current = lastValidRotY.current;
-          syncSpeed(0);
-          break;
-        }
-      }
-    }
-
     if (fixedZones && hitsBarrier(worldPos.current.x, worldPos.current.z,
-      worldRotY.current, vehicle.footprint, fixedEdge, fixedZones)) {
+      worldRotY.current, vehicle.footprint, fixedEdge, fixedZones, onBarrierHit && reportBarrier)) {
       stopAtObstacle({ type: "parking-structure", part: "wall" });
+    } else {
+      lastBarrier.current = -1;
     }
 
     // ✅ 通过物理 API 驱动 RigidBody，carParent 作为子级自动跟随
@@ -746,12 +729,13 @@ const GameCar = ({
         <group ref={carParent}>
           <primitive object={scene} ref={modelRef} />
           <primitive object={lights.beams} />
+          <mesh geometry={shadow} castShadow raycast={() => null}>
+            <meshBasicMaterial depthWrite={false} colorWrite={false} shadowSide={THREE.DoubleSide} />
+          </mesh>
         </group>
       </group>
     </RigidBody>
   );
 };
-
-VEHICLES.forEach((vehicle) => useGLTF.preload(vehicle.hullPath));
 
 export default GameCar;

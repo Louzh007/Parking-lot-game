@@ -1,0 +1,172 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+html, body, #root {
+  height: 100%;
+  height: 100dvh;
+  overscroll-behavior: none;
+}
+#root canvas, #Control_f button, #Control_f_game button { touch-action: none; }
+[data-compact] {
+  --intro-fit: contain;
+  --edge: clamp(10px, 3.5vw, 32px);
+  --left: calc(var(--edge) + var(--safe-left));
+  --right: calc(var(--edge) + var(--safe-right));
+  --top: calc(10px + var(--safe-top));
+  --bottom: calc(clamp(12px, 3dvh, 32px) + var(--safe-bottom));
+  --key: clamp(50px, 15.4vw, 76px);
+  --key-height: clamp(54px, min(17vw, 16dvh), 78px);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+[data-compact] button { touch-action: manipulation; }
+
+/* Leave the space between the thumb zones open for dragging the 3D view. */
+.touch-drive {
+  position: absolute;
+  inset: auto var(--right) var(--bottom) var(--left);
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  z-index: 1000;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-drive > div {
+  display: grid;
+  grid-template-columns: repeat(2, var(--key));
+  gap: clamp(7px, 2vw, 12px);
+}
+[data-compact] .touch-drive button {
+  pointer-events: auto;
+  touch-action: none;
+  height: var(--key-height);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  border: 1px solid #ffffff52;
+  background: linear-gradient(#ffffff14, #ffffff00), rgb(15 18 24 / 74%);
+  box-shadow: inset 0 1px #ffffff29, inset 0 -3px #0003, 0 3px 12px #0003;
+  color: #fff;
+  font: 600 13px/1.2 "PingFang SC", sans-serif;
+}
+.touch-drive svg { width: 24px; height: 24px; pointer-events: none; }
+.touch-drive [data-action=a] svg { transform: rotate(-90deg); }
+.touch-drive [data-action=d] svg { transform: rotate(90deg); }
+.touch-drive [data-action=s] svg { transform: rotate(180deg); }
+.touch-drive :is([data-action=a],[data-action=d]) svg { width: 32px; height: 32px; }
+[data-compact] .touch-drive [data-action=w] {
+  border-color: #ffb268;
+  background: linear-gradient(#854219e6, #51250de6);
+  color: #ffe2be;
+}
+[data-compact] .touch-drive :is([data-action=brake],[data-action=space]) {
+  grid-column: 1 / -1;
+  height: 44px;
+  border-radius: 14px;
+  letter-spacing: .14em;
+}
+[data-compact] .touch-drive button[aria-pressed=true] {
+  background: linear-gradient(#ffb768, #f98027);
+  color: #301607;
+  border-color: #ffdbb6;
+  box-shadow: inset 0 2px 6px #a2411755, 0 0 12px #ff7b294a;
+}
+
+[data-compact] .game-speed-meter {
+  left: 50%;
+  right: auto;
+  bottom: calc(var(--bottom) + var(--key-height) / 2);
+  transform: translate(-50%, 50%);
+  width: clamp(76px, 22vw, 152px);
+  aspect-ratio: auto;
+  border-radius: 14px;
+  background: #101319ba;
+  border: 1px solid #ffffff30;
+}
+[data-compact] :is(.game-speed-glass-bg, .game-speed-frame-svg, .game-speed-bottom, .game-speed-gear-title, .game-speed-gear-strip) { display: none; }
+[data-compact] .game-speed-content { padding: 6px; }
+[data-compact] .game-speed-top { align-items: center; justify-content: center; gap: 6px; }
+[data-compact] .game-speed-gear-box { width: 22px; height: 22px; }
+[data-compact] .game-speed-gear-letter { font-size: 14px; }
+[data-compact] .game-speed-readout { flex-direction: column; align-items: center; padding: 0; gap: 2px; }
+[data-compact] .game-speed-value { font-size: 22px; }
+[data-compact] .game-speed-unit { font-size: 9px; }
+
+/* Showroom */
+[data-compact] .app-logo {
+  left: var(--left) !important;
+  top: calc(var(--top) + 7px) !important;
+  gap: 10px !important;
+}
+[data-compact] .app-logo > span { font-size: 17px !important; }
+[data-compact] .parking-button-wrapper {
+  top: var(--top);
+  right: var(--right);
+  min-width: 0;
+  transition: box-shadow .2s;
+}
+[data-compact] .parking-button-bg { padding: 4px; }
+[data-compact] .parking-button-inner { padding: 8px 20px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+[data-compact] .model-selector { top: calc(var(--top) + 56px); right: var(--right); }
+[data-compact] .model-selector__trigger { height: 44px; }
+[data-compact] .model-selector__panel {
+  max-width: calc(100vw - var(--left) - var(--right));
+  max-height: calc(100dvh - var(--top) - 120px - var(--safe-bottom));
+}
+[data-compact] .audio-mixer { left: var(--left); top: calc(var(--top) + 56px); padding: 2px; }
+[data-compact] .audio-mixer > button { width: 41px; height: 40px; }
+[data-compact] .audio-panel--popover { max-height: calc(100dvh - var(--top) - 120px - var(--safe-bottom)); }
+[data-compact] .showroom-cameras {
+  top: calc(var(--top) + 112px) !important;
+  padding: 0 !important;
+}
+[data-compact] .showroom-cameras > div {
+  margin: 0 !important;
+  width: min(350px, 100vw - var(--left) - var(--right));
+  gap: 4px !important;
+  border-radius: 13px;
+  background: #12141b99;
+  border: 1px solid #ffffff30;
+}
+[data-compact] .showroom-cameras button {
+  flex: 1;
+  min-width: 0 !important;
+  background: transparent !important;
+  height: 42px;
+  padding: 0 !important;
+  font: 500 13px "PingFang SC", sans-serif;
+}
+[data-compact] .showroom-cameras button[aria-pressed=true] { background: #f4f5f7 !important; }
+[data-compact] .showroom-finish-controls {
+  bottom: calc(var(--bottom) + var(--key-height) + clamp(42px, 9dvh, 95px));
+  left: var(--left);
+  right: var(--right);
+}
+[data-compact] .showroom-finish-controls .vehicle-paint-options { gap: 0; }
+[data-compact] .showroom-finish-controls .vehicle-paint-option { width: clamp(31px, 11vw, 44px); height: 42px; }
+[data-compact] .showroom-finish-controls .vehicle-paint-label { top: 44px; font-size: 12px; }
+[data-compact] .door-tip { display: none !important; }
+[data-compact] .fullscreen-video { object-fit: contain; }
+@media (orientation: landscape) {
+  [data-compact] { --key: clamp(50px, 9vw, 76px); }
+  [data-compact] .app-logo { display: none; }
+  [data-compact] .audio-mixer { top: var(--top); }
+  [data-compact] .showroom-cameras { top: var(--top) !important; }
+  [data-compact] .showroom-cameras > div { width: min(350px, 100vw - var(--left) - var(--right) - 264px); gap: 0 !important; }
+  [data-compact] .audio-panel--popover { max-height: calc(100dvh - var(--top) - 66px - var(--safe-bottom)); }
+  [data-compact] .model-selector__trigger { padding: 0 10px; }
+  [data-compact] .model-selector__chevron { margin-left: 6px; }
+  [data-compact] .showroom-finish-controls { bottom: calc(var(--bottom) + 18px); }
+  [data-compact] .showroom-finish-controls .vehicle-paint-option { width: clamp(31px, 5vw, 44px); }
+  [data-compact].showroom-mode .game-speed-meter { left: var(--left); top: calc(var(--top) + 56px); bottom: auto; transform: none; width: 89px; }
+  [data-compact] .game-speed-readout { flex-direction: row; align-items: baseline; }
+  [data-compact].showroom-mode .game-speed-readout { flex-direction: column; align-items: center; }
+}

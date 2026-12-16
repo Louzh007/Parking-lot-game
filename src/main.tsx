@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./style.css";
 import App from "./App.tsx";
+import "./mobile.css";
 
 useGLTF.setDecoderPath("./draco/");
 

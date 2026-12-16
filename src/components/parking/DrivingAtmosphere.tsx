@@ -1,18 +1,19 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, type RefObject } from "react";
+import { lazy, useLayoutEffect, useMemo, type RefObject } from "react";
 import { useFrame, useLoader, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
 import type { GameLevel } from "../../config/gameLevels";
 import { roofMask, updateRainShelter } from "./rainShelter";
+import { scenery } from "./levelAssets";
 import ParkingDistrict from "./ParkingDistrict";
 
 import { SCENERY_LAYER, DETAIL_LAYER } from "./sceneLayers";
-const Iceland = lazy(() => import("./iceland/Iceland"));
-const Garage = lazy(() => import("./garage/Garage"));
-const Carrier = lazy(() => import("./carrier/Carrier"));
-const RoofSite = lazy(() => import("./roof/RoofSite"));
-const CherryCoast = lazy(() => import("./coast/CherryCoast"));
-const DesertRoad = lazy(() => import("./desert/DesertRoad"));
+const Iceland = lazy(scenery.iceland);
+const Garage = lazy(scenery.garage);
+const Carrier = lazy(scenery.carrier);
+const RoofSite = lazy(scenery.roof);
+const CherryCoast = lazy(scenery.coast);
+const DesertRoad = lazy(scenery.desert);
 
 const skyVertex = /* glsl */ `
   varying vec3 ray;
@@ -212,7 +213,7 @@ export default function DrivingAtmosphere({ level, carRef, clock, flight, hoists
     <>
       <fog attach="fog" args={[lighting.haze, weather.rain ? 8 : 14, lighting.distance]} />
       {level.theme === "coast" && weather.period === "day" && !weather.rain
-        ? <Suspense fallback={<Sky theme="coast" />}><CoastSky /></Suspense>
+        ? <CoastSky />
         : level.theme !== "garage" && <Sky theme={level.theme} />}
       {level.theme === "iceland" ? <Iceland /> : level.theme === "garage" ? <Garage level={level} />
         : level.theme === "carrier" ? <Carrier clock={clock} flight={flight} /> : level.theme === "roof" ? <RoofSite hoists={hoists} /> : level.theme === "coast" ? <CherryCoast celebrating={celebrating} /> : level.theme === "desert"

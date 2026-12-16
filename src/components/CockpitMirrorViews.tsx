@@ -1,4 +1,5 @@
 import { SCENERY_LAYER } from "./parking/sceneLayers";
+import { runtimeVehicleState } from "./state";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
@@ -27,10 +28,9 @@ interface CockpitMirrorViewsProps {
 
 const MIRROR_WIDTH = 320;
 const MIRROR_HEIGHT = 192;
-const REFRESH_MS = 1000 / 20;
 
 export function CockpitMirrorViews({ carVisualRef, halfWidth, viewports }: CockpitMirrorViewsProps) {
-  const lastRefresh = useRef(-Infinity);
+  const schedule = useRef({ next: 0, side: 0, width: 0, height: 0, dpr: 0 });
   const carPosition = useRef(new Vector3());
   const carRotation = useRef(new Quaternion());
   const lookAt = useRef(new Vector3());
@@ -68,31 +68,51 @@ export function CockpitMirrorViews({ carVisualRef, halfWidth, viewports }: Cockp
   }, [mirrors, blit]);
 
   // BloomEffect draws the main view at priority 1. Draw the small feeds on top.
-  useFrame(({ gl, scene }) => {
+  useFrame(({ gl, scene, clock, size }, delta) => {
     const car = carVisualRef.current;
     const [left, right] = viewports;
     if (!car || !left.current || !right.current || gl.getRenderTarget() !== null) return;
 
-    const now = performance.now();
-    const refresh = now - lastRefresh.current >= REFRESH_MS;
+    const timing = schedule.current;
+    const now = clock.elapsedTime;
+    const dpr = gl.getPixelRatio();
+    // Mirror frames are fixed to the canvas. Read layout on resize only.
+    const resized = size.width !== timing.width || size.height !== timing.height || dpr !== timing.dpr;
+    if (resized) {
+      timing.width = size.width;
+      timing.height = size.height;
+      timing.dpr = dpr;
+      const canvas = gl.domElement.getBoundingClientRect();
+      const openings = [left.current, right.current];
+      mirrors.forEach(({ viewport, target }, index) => {
+        const opening = openings[index].getBoundingClientRect();
+        viewport.set(opening.left - canvas.left, canvas.bottom - opening.bottom, opening.width, opening.height);
+        // Supersample the visible pixels in 40px steps, keeping the 5:3 crop.
+        const width = Math.min(MIRROR_WIDTH, Math.max(160, 40 * Math.ceil(opening.width*dpr*1.25/40)));
+        target.setSize(width, width * MIRROR_HEIGHT / MIRROR_WIDTH);
+      });
+    }
     const { autoClear, toneMapping } = gl;
     const scissorTest = gl.getScissorTest();
     const shadowAutoUpdate = gl.shadowMap.autoUpdate;
+    const matrixAutoUpdate = scene.matrixWorldAutoUpdate;
     gl.getViewport(savedViewport.current);
 
     try {
-      if (refresh) {
+      if (resized || now >= timing.next) {
         car.getWorldPosition(carPosition.current);
         car.getWorldQuaternion(carRotation.current);
-        const canvas = gl.domElement.getBoundingClientRect();
-        const openings = [left.current, right.current];
+        // Alternate feeds to spread scene submissions across frames. Populate
+        // both on first use and don't halve the refresh rate on slow devices.
+        const interval = runtimeVehicleState.wheelSpeed ? 1/20 : 1/12;
+        const both = resized || delta >= interval;
         gl.autoClear = true;
         gl.shadowMap.autoUpdate = false;
+        // The main camera has already updated all world matrices this frame.
+        scene.matrixWorldAutoUpdate = false;
 
         mirrors.forEach(({ side, target, camera, viewport }, index) => {
-          const opening = openings[index].getBoundingClientRect();
-          // Three.js converts these logical pixels to drawing-buffer pixels.
-          viewport.set(opening.left - canvas.left, canvas.bottom - opening.bottom, opening.width, opening.height);
+          if ((!both && index !== timing.side) || viewport.z <= 0 || viewport.w <= 0) return;
 
           // Vehicle coordinates: +X is forward and -Z is the driver's left.
           camera.position.set(0.34, 0.55, side * (halfWidth + 0.15))
@@ -104,7 +124,8 @@ export function CockpitMirrorViews({ carVisualRef, halfWidth, viewports }: Cockp
           gl.render(scene, camera);
         });
 
-        lastRefresh.current = now;
+        timing.side = 1 - timing.side;
+        timing.next = both ? now + interval : Math.max(now, timing.next + interval/2);
         gl.setRenderTarget(null);
       }
 
@@ -118,6 +139,7 @@ export function CockpitMirrorViews({ carVisualRef, halfWidth, viewports }: Cockp
         gl.render(blit.scene, blit.camera);
       }
     } finally {
+      scene.matrixWorldAutoUpdate = matrixAutoUpdate;
       gl.setRenderTarget(null);
       gl.setViewport(savedViewport.current);
       gl.setScissorTest(scissorTest);

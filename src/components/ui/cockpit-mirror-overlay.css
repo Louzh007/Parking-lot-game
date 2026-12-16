@@ -41,3 +41,13 @@
     --mirror-width: clamp(74px, 22vw, 132px);
   }
 }
+
+@media (max-width: 740px), (max-height: 540px) and (max-width: 1100px), (pointer: coarse) and (max-width: 1100px) {
+  .cockpit-mirror--left { left: var(--hud-left); }
+  .cockpit-mirror--right { right: var(--hud-right); }
+  .cockpit-mirror { width: min(24vw, 28dvh, 128px); }
+  .cockpit-mirror__label { display: none; }
+}
+@media (max-width: 740px) and (orientation: portrait) {
+  .cockpit-mirror { top: 35%; }
+}
