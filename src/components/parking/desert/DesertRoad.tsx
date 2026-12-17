@@ -212,7 +212,7 @@ export default function DesertRoad({ carRef, clock }: { clock: RefObject<number>
       <DesertFlora />
       <mesh geometry={poles} castShadow receiveShadow><meshStandardMaterial vertexColors roughness={.85} /></mesh>
     </group>
-    <Crosswind clock={clock} carRef={carRef} />
+    <Crosswind clock={clock} />
     {!rain && !night && <Dust carRef={carRef} />}
   </group>;
 }

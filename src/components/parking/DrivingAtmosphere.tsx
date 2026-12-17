@@ -28,7 +28,7 @@ const skyVertex = /* glsl */ `
 const skyFragment = /* glsl */ `
   varying vec3 ray;
   uniform vec3 sun, zenith, horizon, tint, haze;
-  uniform float rain, night, time;
+  uniform float rain, night, time, dust;
   uniform sampler2D cumulus;
   uniform bool coastalDay;
 
@@ -83,7 +83,7 @@ const skyFragment = /* glsl */ `
       col = mix(col, cloud, cover);
     }
     col = mix(haze, col, smoothstep(-.04,.065,d.y));
-    gl_FragColor = vec4(col,1.);
+    gl_FragColor = vec4(mix(col,haze,dust),1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -101,7 +101,7 @@ function Sky({ theme, clouds }: { theme: GameLevel["theme"]; clouds?: THREE.Text
   const { period, rain } = useDrivingEnvironment();
   // Three caches uniform references after linking. Update those objects in place.
   const uniforms = useMemo(() => ({
-    cumulus: { value: clouds ?? null }, coastalDay: { value: !!clouds },
+    dust: { value: 0 }, cumulus: { value: clouds ?? null }, coastalDay: { value: !!clouds },
     sun: { value: new THREE.Vector3() },
     zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() },
     tint: { value: new THREE.Color() }, haze: { value: new THREE.Color() },
@@ -117,7 +117,12 @@ function Sky({ theme, clouds }: { theme: GameLevel["theme"]; clouds?: THREE.Text
     uniforms.rain.value = Number(rain);
     uniforms.night.value = Number(period === "night");
   }, [uniforms, period, rain, theme]);
-  useFrame(({ clock }, delta) => {
+  useFrame(({ clock, scene }, delta) => {
+    // The sky shader bypasses Three fog, so fade the horizon into the same sand.
+    if (theme === "desert" && scene.fog instanceof THREE.Fog) {
+      uniforms.haze.value.copy(scene.fog.color);
+      uniforms.dust.value = 1 - THREE.MathUtils.smoothstep(scene.fog.far, 2, 55);
+    } else uniforms.dust.value = 0;
     uniforms.time.value = clouds ? uniforms.time.value + delta : clock.elapsedTime;
   });
   return (
@@ -216,7 +221,7 @@ export default function DrivingAtmosphere({ level, carRef, clock, flight, hoists
         ? <CoastSky />
         : level.theme !== "garage" && <Sky theme={level.theme} />}
       {level.theme === "iceland" ? <Iceland /> : level.theme === "garage" ? <Garage level={level} />
-        : level.theme === "carrier" ? <Carrier clock={clock} flight={flight} /> : level.theme === "roof" ? <RoofSite hoists={hoists} /> : level.theme === "coast" ? <CherryCoast celebrating={celebrating} /> : level.theme === "desert"
+        : level.theme === "carrier" ? <Carrier clock={clock} flight={flight} carRef={carRef} /> : level.theme === "roof" ? <RoofSite hoists={hoists} /> : level.theme === "coast" ? <CherryCoast celebrating={celebrating} /> : level.theme === "desert"
         ? <DesertRoad clock={clock} carRef={carRef} />
         : <ParkingDistrict district={level.districtLot} radius={(level.boundary?.size ?? 40) * .5} />}
       {weather.rain && level.theme !== "garage" && <Rain carRef={carRef} />}

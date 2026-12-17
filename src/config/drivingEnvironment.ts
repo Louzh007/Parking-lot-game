@@ -7,6 +7,11 @@ interface Weather {
   rain: boolean;
 }
 
+// 晴天白昼只保留灯罩本身的颜色。雨天和晨昏仍需局部照明。
+export function outdoorLampsOn({ period, rain }: Weather) {
+  return rain || period !== "day";
+}
+
 interface DrivingEnvironment extends Weather {
   previousWeather?: Weather;
   setPeriod: (period: Period) => void;

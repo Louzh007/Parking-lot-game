@@ -1,3 +1,4 @@
+import { scoreTitles } from "../../audio/score";
 import { expandParkingLayoutToSpots, type GameLevel } from "../../config/gameLevels";
 import type { Period } from "../../config/drivingEnvironment";
 import { median } from "../../config/districtMedian";
@@ -81,7 +82,8 @@ export function createLotMap(level: GameLevel, targets: string, bonusStarCollect
   if (level.bonusStarPos && !bonusStarCollected) {
     text(c, "★", level.bonusStarPos[0], level.bonusStarPos[2], 1.45, "#ffd54a");
   }
-  return { map, scale, title: level.bgm?.split("/").pop()?.replace(/\.mp3$/i, "").replaceAll("%20", " ") || "TokyoDrift" };
+  const title = level.bgm?.split("/").pop()?.replace(/\.mp3$/i, "").replaceAll("%20", " ") || "TokyoDrift";
+  return { map, scale, title, originalTitle: scoreTitles[level.theme ?? "city"] };
 }
 
 function drawRadar(c: Context, distances: number[], reverse: boolean, steering: number) {
@@ -166,7 +168,7 @@ function drawHome(c: Context, lot: Lot, f: Frame) {
   c.clip();
   c.drawImage(cover,25,68,140,140);
   c.restore();
-  text(c,f.classic ? lot.title : "After Rain",95,236,25,white,"center",153);
+  text(c,f.classic ? lot.title : lot.originalTitle,95,236,25,white,"center",153);
   text(c,f.classic ? "经典曲库" : "原创配乐",95,267,19,"#c4cde6");
   icon(c,"M45 300h23l-6 -6 M68 312H45l6 6",cyan);
   text(c,"切换",111,307,20,cyan);

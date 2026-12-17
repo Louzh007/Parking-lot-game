@@ -152,34 +152,91 @@
 
 /* 驾驶环境面板以整条工具栏为锚点，窄屏下也不会溢出左侧。 */
 .game-toolbar-environment { position: static; }
-.game-level-choice {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+.game-level-picker { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.game-level-picker-label {
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0.4px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.game-level-trigger {
+  display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
-  color: #fff;
-}
-.game-level-choice select {
-  appearance: none;
-  color-scheme: dark;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
   color: #ffda9f;
-  background: #ffffff12;
-  border: 1px solid #ffffff29;
-  border-radius: 8px;
-  min-width: 0;
-  min-height: 36px;
-  padding: 6px 32px 6px 10px;
-  font: inherit;
+  font: 500 14px/20px "PingFang SC", "Segoe UI", sans-serif;
   cursor: pointer;
+  transition: background .16s ease, border-color .16s ease;
 }
-.game-level-choice > svg { position: absolute; right: 10px; color: #ffda9f; pointer-events: none; }
-.game-level-choice select:hover { border-color: #ffd18c80; }
-.game-level-choice select:focus-visible { outline: 2px solid #ffd18c; outline-offset: 2px; }
-.game-level-choice option { background: #252525; }
+.game-level-trigger:hover, .game-level-trigger[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 209, 140, 0.5);
+}
+.game-level-trigger:focus-visible { outline: 2px solid #ffd18c; outline-offset: 2px; }
+.game-level-trigger-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.game-level-trigger > svg { flex-shrink: 0; color: #ffd18c; transition: transform .18s ease; }
+.game-level-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.game-level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(10, 10, 12, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.36);
+}
+.game-level-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.82);
+  font: 500 13.5px/20px "PingFang SC", "Segoe UI", sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.game-level-option:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.game-level-option:focus-visible { outline: 2px solid #ffd18c; outline-offset: -2px; }
+.game-level-option-index {
+  flex-shrink: 0;
+  min-width: 16px;
+  font: 500 11px/1 "Segoe UI", sans-serif;
+  letter-spacing: 0.5px;
+  color: rgba(255, 255, 255, 0.42);
+}
+.game-level-option-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.game-level-option > svg { flex-shrink: 0; color: #ffd18c; }
+.game-level-option[aria-selected="true"] { background: rgba(255, 209, 140, 0.14); color: #ffda9f; }
+.game-level-option[aria-selected="true"] .game-level-option-index { color: #ffd18c; }
+.game-level-option:disabled { opacity: 0.32; cursor: not-allowed; }
+.game-level-option:disabled > svg { color: rgba(255, 255, 255, 0.6); }
 .game-environment-panel {
-  width: 320px;
+  width: 348px;
   padding: 16px;
   gap: 14px;
   overscroll-behavior: contain;
@@ -260,13 +317,10 @@
     background: rgb(14 13 15 / 88%);
   }
   .game-settings-panel > * { flex-shrink: 0; }
-  .game-environment-panel { width: 344px; }
-  .game-level-choice select { font-size: 16px; min-height: 40px; }
+  .game-environment-panel { width: 360px; }
+  .game-level-trigger { min-height: 44px; font-size: 15px; }
+  .game-level-option { min-height: 42px; font-size: 15px; }
   .game-settings-panel .vehicle-paint-options { justify-content: flex-start; }
   .game-settings-panel .vehicle-paint-option { width: 38px; height: 40px; }
   .game-settings-panel .vehicle-paint-option span { width: 23px; height: 23px; }
-}
-@media (max-width: 363px) {
-  .game-level-choice { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .game-level-choice > svg { bottom: 11px; }
 }

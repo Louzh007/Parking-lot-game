@@ -15,6 +15,14 @@ async function load(path, localStorage) {
   return module.exports;
 }
 
+test("outdoor lamps skip clear daylight but keep rainy and low-light illumination", async () => {
+  const { outdoorLampsOn } = await load("src/config/drivingEnvironment.ts");
+  for (const period of ["day", "dawn", "dusk", "night"]) {
+    assert.equal(outdoorLampsOn({ period, rain: false }), period !== "day");
+    assert.equal(outdoorLampsOn({ period, rain: true }), true);
+  }
+});
+
 // District and roof bays are axis-aligned, including the two side rows.
 async function lotLayout(index) {
   const { GAME_LEVELS, expandParkingLayoutToSpots } = await load("src/config/gameLevels.ts");
@@ -757,6 +765,31 @@ test("deck launch is progress-triggered, with a six second warning and a 22 seco
   assert.ok(deckRoll(1)*deckRoll(5) < 0);
   assert.ok(deckDrift(1,.2)*deckDrift(5,.2) < 0);
   assert.equal(Math.abs(deckDrift(1,0)), 0);
+});
+
+test("jet wake starts 0.3 seconds after the tail passes each refuge and fades before the next launch", async () => {
+  const { flightEvent, flightPeriod, warningSeconds, jetWakeStart, jetWakeStrength } =
+    await load("src/config/drivingChallenges.ts");
+  const { refuges, parkingZ } = await load("src/config/carrierLayout.ts");
+  assert.equal(jetWakeStart(flightEvent(null), 0), null);
+  assert.equal(jetWakeStart(flightEvent(warningSeconds - .1), 0), null);
+  let previous = 0;
+  for (const z of [...refuges, parkingZ, -70]) {
+    const crossing = Math.sqrt((42 + 4.24 - z) / 10);
+    const at = delta => flightEvent(warningSeconds + crossing + delta);
+    assert.equal(jetWakeStart(at(-.01), z), null);
+    const start = jetWakeStart(at(.08), z);
+    assert.ok(start > previous && Math.abs(start - crossing - .3) < 1e-6);
+    assert.equal(jetWakeStrength(at(.29).travel - start), 0);
+    assert.ok(jetWakeStrength(at(.36).travel - start) > 0);
+    assert.equal(jetWakeStart(at(flightPeriod + .06), z), start);
+    previous = start;
+  }
+  assert.equal(jetWakeStrength(0), 0);
+  assert.equal(jetWakeStrength(.2), 1);
+  assert.ok(jetWakeStrength(.75) > 0 && jetWakeStrength(.75) < 1);
+  assert.equal(jetWakeStrength(1.4), 0);
+  assert.equal(jetWakeStrength(flightPeriod), 0);
 });
 
 test("deck warning expires without a hit, and the wing reaches a car later than the nose", async () => {

@@ -91,62 +91,88 @@ export function createPowertrain(ctx: AudioContext, output: AudioNode) {
   const pads = band(air, 1050, 2.5, 0.035);
   const scrub = band(surface, 670, 5.5, 0.085);
 
-  // A low rotor order is felt under the broad gear mesh. Keep the highest
-  // orders noisy so there is no sustained whistle at the speed limiter.
+  // The second harmonic carries the motor pitch. Uneven lower orders give
+  // it weight, and the upper orders come through on small speakers under load.
   const rotor = ctx.createOscillator();
-  rotor.frequency.value = 48;
-  rotor.setPeriodicWave(ctx.createPeriodicWave(
-    new Float32Array(6), new Float32Array([0, 1, 0.28, 0.07, 0.13, 0.035]),
-  ));
-  const rpm = target(rotor.frequency, 0.04);
-  const torque = fader(rotor, 0.045);
-  const mesh = band(air, 175, 4.4);
-  const regen = band(air, 220, 6.8, 0.04);
+  const partials = new Float32Array([
+    0, .46, 1, .31, .55, .16, .32, .08, .27, .045, .09, .035, .14, 0, 0, 0, .075,
+  ]);
+  rotor.frequency.value = 21;
+  rotor.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
+  const rpm = target(rotor.frequency, .035);
+  const tone = ctx.createBiquadFilter();
+  tone.type = "lowpass";
+  tone.Q.value = -3;
+  rotor.connect(tone);
+  const brightness = target(tone.frequency, .045);
+  const torque = fader(tone, .035);
   rotor.start();
   sources.push(rotor);
 
-  const master = target(bus.gain, 0.028);
+  // Small irregular speed fluctuations broaden the harmonics together. The
+  // low end stays centred while the stereo resonances sweep past it.
+  const motor = texture(3.76);
+  const flutter = ctx.createBiquadFilter();
+  flutter.type = "lowpass";
+  flutter.frequency.value = 32;
+  const depth = ctx.createGain();
+  depth.gain.value = 0;
+  motor.connect(flutter).connect(depth).connect(rotor.detune);
+  const roughness = target(depth.gain, .06);
+  const growl = band(motor, 100, 2.3, .04);
+  const mesh = band(motor, 240, 4.8, .045);
+  const regen = band(motor, 300, 7, .04);
+
+  const master = target(bus.gain, .022);
+  let previousSpeed = 0;
+  let lastRise = -1;
   let disposed = false;
   function update(state: DriveState) {
     if (disposed) return;
     const { active, speed, game, w, s, a, d, model, cockpit } = state;
-    const moving = active && Math.abs(speed) >= 0.006;
-    master(moving ? 1 : 0);
-    if (!moving) {
-      // Reset load while muted. A restart after a high-speed collision should
-      // not replay the previous pitch or a burst of wind at walking pace.
-      rpm(48);
-      torque(0);
-      wind(275, 0);
-      return;
-    }
-
+    const moving = active && Math.abs(speed) >= .006;
     const wet = game && state.rain;
     const ultra = model === "su7U2";
     const suv = model === "xiaomi-yu7";
-    const v = Math.min(1, Math.abs(speed) / (game ? 0.3 : 0.79));
+    const reverse = speed < 0;
+    const braking = reverse ? w : s;
+    const powered = moving && !braking && (w || s);
+    // The carrier allows another 50% of wheel travel above the lot limit.
+    const travel = moving ? Math.min(1.5, Math.abs(speed) / (game ? .3 : .79)) : 0;
+    const v = Math.min(1, travel);
     const roll = Math.sqrt(v);
-    const braking = speed > 0 ? s : w;
-    const powered = !braking && (w || s);
-    const corner = game && a !== d ? Math.max(0, (v - 0.34) / 0.66) : 0;
-    const rate = 0.58 + 0.56 * v;
-    const road = Math.sqrt(rate) * roll;
 
+    // Hold the attack across uneven physics frames. At the limiter the
+    // motor settles into a quieter sustain even with the accelerator held.
+    const now = ctx.currentTime;
+    if (!powered) lastRise = -1;
+    else if (Math.abs(speed) > Math.abs(previousSpeed) || speed * previousSpeed <= 0) lastRise = now;
+    previousSpeed = moving ? speed : 0;
+    const pull = Math.max(0, Math.min(1, 1.4 - (now - lastRise) / .32));
+    const load = powered ? .48 + .52 * pull : braking ? .10 : .16;
+    const drive = roll * (reverse ? .36 : 1) * (ultra ? 1.1 : suv ? .96 : 1);
+    const hz = (42 + 88 * travel) * (ultra ? 1.09 : suv ? .9 : 1);
+
+    master(moving ? 1 : 0);
+    rpm(hz / 2);
+    brightness(hz * (2.2 + 6 * load));
+    roughness((640 + 2450 * load) * Math.sqrt(ctx.sampleRate / 48000));
+    torque(drive * load * (cockpit ? .185 : .16));
+    // Keep broadband texture behind the pitched rotor, even on lift-off.
+    growl(hz * 1.48, drive * load * .017);
+    mesh(hz * (ultra ? 4.8 : 4), drive * (.0015 + load * .007));
+    regen(hz * 5.6, powered ? 0 : drive * (braking ? .008 : .0045));
+
+    const corner = game && a !== d ? Math.max(0, (v - .34) / .66) : 0;
+    const rate = .58 + .56 * v;
+    const road = .12 * Math.sqrt(rate) * roll * (reverse ? .65 : 1);
     contactRate(rate);
-    chassis((suv ? 68 : 79) + 34 * v, road * (suv ? 0.051 : 0.045));
-    tread(260 + 360 * v, road * (wet ? 0.018 : 0.024));
-    wind(275 + 200 * v, v * v * (game ? 0.012 : 0.024));
-    spray(1450 + 1550 * roll, wet ? road * 0.024 : 0);
-    pads(800 + 470 * roll, braking ? 0.012 * roll : 0);
-    scrub(530 + 340 * v, corner * road * (wet ? 0.009 : 0.017));
-
-    const hz = (48 + Math.abs(speed) * 315) * (ultra ? 1.09 : suv ? 0.92 : 1);
-    const load = powered ? 1 - 0.48 * v : 0.23;
-    const drive = roll * (ultra ? 1.18 : suv ? 0.87 : 1);
-    rpm(hz);
-    torque(drive * load * (cockpit ? 0.025 : 0.021));
-    mesh(2.8 * hz, drive * (0.009 + load * 0.013));
-    regen(3.6 * hz, powered ? 0 : roll * (braking ? 0.016 : 0.011));
+    chassis((suv ? 68 : 79) + 34 * v, road * (suv ? .033 : .027));
+    tread(260 + 360 * v, road * (wet ? .013 : .017));
+    wind(190 + 270 * travel, .10 * v * travel * (reverse ? .009 : cockpit ? .018 : .026));
+    spray(1450 + 1550 * roll, wet ? road * .024 : 0);
+    pads(800 + 470 * roll, braking ? .012 * roll : 0);
+    scrub(530 + 340 * v, corner * road * (wet ? .009 : .017));
   }
 
   function dispose() {

@@ -41,7 +41,7 @@ import { wallMaterial } from "./parking/concreteMaterials";
 import DistrictLot from "./parking/DistrictLot";
 import { carCornersFullyInsideSpot } from "./parking/parkingFit";
 import { parkedCarContact } from "./parking/parkedCarContact";
-import { parkedCarHullPoints, transformParkedCarHullPoints } from "./parking/parkedCarCollider";
+import { parkedCarHullPoints, parkedCarShadow, transformParkedCarHullPoints } from "./parking/parkedCarCollider";
 import ParkingFence from "./parking/ParkingFence";
 import ParkingFacility from "./parking/ParkingFacility";
 import ParkingCarport from "./parking/ParkingCarport";
@@ -424,7 +424,7 @@ function PropObstacleBody({ config, half, hull, children, parkingSpot = false }:
     visualRef.current?.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        if (!mesh.userData.contactShadow) entries.push({ mesh, original: mesh.material });
+        if (!mesh.userData.contactShadow && !mesh.userData.shadowProxy) entries.push({ mesh, original: mesh.material });
       }
     });
     meshMaterialsRef.current = entries;
@@ -515,7 +515,7 @@ function PassengerCarObstacle({
         child.material = Array.isArray(child.material)
           ? child.material.map((material) => getParkedCarMaterial(material, paintColor))
           : getParkedCarMaterial(child.material, paintColor);
-        child.castShadow = true;
+        child.castShadow = false;
         child.receiveShadow = true;
       }
     });
@@ -525,6 +525,7 @@ function PassengerCarObstacle({
     const size = new THREE.Box3().setFromObject(visual).getSize(new THREE.Vector3());
     // 车身收窄处和圆角不再被整块长方体包住，按每款车实际网格生成凸包。
     const hull = parkedCarHullPoints(source);
+    clone.add(parkedCarShadow(source));
     // 先测量车身，再加接触阴影，以免改变车位缩放和碰撞盒。
     visual.add(parkedCarContact(source));
     return { visual, size, hull };

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { gateLamps } from "../../../config/northernLots";
-import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
+import { outdoorLampsOn, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 
 const amber=0xffd697, iron=0x414249, wood=0x7c5941, frost=0xe7f3ff;
 const lamps=[...gateLamps,[-3,-11.37],[5,-11.37],[-18.4,-10],[-18.4,5]];
@@ -131,13 +131,14 @@ function build(){
 
 export default function Rails(){
   const {geometry,mat,power,halo}=useMemo(build,[]);
-  const period=useDrivingEnvironment(s=>s.period);
+  const weather=useDrivingEnvironment();
+  const {period}=weather;
   const level={day:.05,dawn:.43,dusk:.78,night:1}[period];
   useEffect(()=>{power.value=level;},[power,level]);
   useEffect(()=>()=>{geometry.dispose();mat.dispose();halo.dispose();},[geometry,mat,halo]);
   return <group>
     <mesh geometry={geometry} material={mat} castShadow receiveShadow />
-    {lamps.map(([x,z],i)=><sprite key={i} position={x<-15?[x+.85,3.79,z]:[x,2.31,z]} scale={[1.69,1.69,1]}>
+    {outdoorLampsOn(weather) && lamps.map(([x,z],i)=><sprite key={i} position={x<-15?[x+.85,3.79,z]:[x,2.31,z]} scale={[1.69,1.69,1]}>
       <spriteMaterial map={halo} color="#ffd6a5" blending={THREE.AdditiveBlending} opacity={level*.76} transparent depthWrite={false} />
     </sprite>)}
   </group>;

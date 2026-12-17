@@ -1,7 +1,7 @@
 import { GAME_LEVELS } from "../../config/gameLevels";
-import { countLevelStars, type LevelProgressMap } from "../../config/levelProgress";
-import { useId } from "react";
-import { RiArrowDownSLine, RiHazeLine, RiMoonClearLine, RiRainyLine, RiSunFoggyLine, RiSunLine, RiTimeLine } from "react-icons/ri";
+import type { LevelProgressMap } from "../../config/levelProgress";
+import { useEffect, useId, useRef, useState } from "react";
+import { RiArrowDownSLine, RiCheckLine, RiHazeLine, RiLockLine, RiMoonClearLine, RiRainyLine, RiSunFoggyLine, RiSunLine, RiTimeLine } from "react-icons/ri";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
 import { AudioSettingsPanel } from "./AudioMixer";
 
@@ -28,6 +28,134 @@ export interface LevelPicker {
   onSelect: (index: number) => void;
 }
 
+function levelName(level: (typeof GAME_LEVELS)[number]) {
+  return level.districtLot ? "旧城区" : level.label;
+}
+
+function LevelSelect({ picker }: { picker: LevelPicker }) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const listId = useId();
+  const current = GAME_LEVELS[picker.levelIndex];
+  const currentLabel = current
+    ? `${String(picker.levelIndex + 1).padStart(2, "0")} · ${levelName(current)}`
+    : "";
+
+  const close = (restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) triggerRef.current?.focus();
+  };
+
+  // Focus the current option as soon as the list opens.
+  useEffect(() => {
+    if (open) optionRefs.current[picker.levelIndex]?.focus();
+  }, [open, picker.levelIndex]);
+
+  // Close when clicking anywhere outside the picker.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  const moveFocus = (from: number, step: 1 | -1) => {
+    let next = from;
+    for (let i = 0; i < GAME_LEVELS.length; i += 1) {
+      next = (next + step + GAME_LEVELS.length) % GAME_LEVELS.length;
+      if (next <= picker.maxUnlockedLevelIndex) {
+        optionRefs.current[next]?.focus();
+        return;
+      }
+    }
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className="game-level-picker"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        // Close only the level list; the surrounding environment panel stays open.
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      }}
+    >
+      <span className="game-level-picker-label">切换关卡</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="game-level-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={`切换关卡：${currentLabel}`}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          setOpen(true);
+        }}
+      >
+        <span className="game-level-trigger-text">{currentLabel}</span>
+        <RiArrowDownSLine size={18} aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          id={listId}
+          className="game-level-list"
+          role="listbox"
+          aria-label="关卡列表"
+          onKeyDown={(event) => {
+            const focused = optionRefs.current.findIndex((option) => option === document.activeElement);
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              moveFocus(focused, event.key === "ArrowDown" ? 1 : -1);
+            } else if (event.key === "Home" || event.key === "End") {
+              event.preventDefault();
+              optionRefs.current[event.key === "Home" ? 0 : picker.maxUnlockedLevelIndex]?.focus();
+            } else if (event.key === "Tab") {
+              setOpen(false);
+            }
+          }}
+        >
+          {GAME_LEVELS.map((level, index) => {
+            const locked = index > picker.maxUnlockedLevelIndex;
+            const selected = index === picker.levelIndex;
+            return (
+              <button
+                key={level.id}
+                ref={(element) => { optionRefs.current[index] = element; }}
+                type="button"
+                role="option"
+                className="game-level-option"
+                aria-selected={selected}
+                disabled={locked}
+                onClick={() => {
+                  if (locked) return;
+                  picker.onSelect(index);
+                  close(true);
+                }}
+              >
+                <span className="game-level-option-index">{String(index + 1).padStart(2, "0")}</span>
+                <span className="game-level-option-name">{levelName(level)}</span>
+                {locked
+                  ? <RiLockLine size={14} aria-hidden="true" />
+                  : selected && <RiCheckLine size={16} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; levelPicker?: LevelPicker }) {
   const group = useId();
   const theme = levelPicker ? GAME_LEVELS[levelPicker.levelIndex]?.theme : undefined;
@@ -37,24 +165,7 @@ export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; level
 
   return (
     <section id={id} className="game-settings-panel game-environment-panel" aria-label="驾驶环境">
-      {levelPicker && <label className="game-level-choice">
-        切换关卡
-        <select value={levelPicker.levelIndex} onChange={event => levelPicker.onSelect(Number(event.target.value))}>
-          {GAME_LEVELS.map((level, index) => {
-            const rec = levelPicker.levelProgress?.[level.id];
-            const stars = countLevelStars(rec);
-            const starBadge = rec?.passed
-              ? ` ✓ ${"★".repeat(stars)}${"☆".repeat(3 - stars)}`
-              : "";
-            return (
-              <option key={level.id} value={index} disabled={index > levelPicker.maxUnlockedLevelIndex}>
-                {String(index + 1).padStart(2, "0")} · {level.districtLot ? "旧城区" : level.label}{starBadge}
-              </option>
-            );
-          })}
-        </select>
-        <RiArrowDownSLine size={18} aria-hidden="true" />
-      </label>}
+      {levelPicker && <LevelSelect picker={levelPicker} />}
       {!fixedWeather && <>
       <div className="game-settings-section">
         <h2 id={group}><RiTimeLine size={17} aria-hidden="true" />时段</h2>

@@ -96,13 +96,14 @@ function createMix(ctx: AudioContext, read: () => AudioScene) {
     const weather = useDrivingEnvironment.getState();
     const inside = game && state.cockpit;
     const session = state.gameSessionKey !== previous.gameSessionKey;
+    if (session) duckUntil = 0;
     if (state.gameIntroActive && !previous.gameIntroActive) foley.cue("enter");
     if (game && active && previous.gameIntroActive) foley.cue("start");
     if (game && state.gameResult && state.gameResult !== previous.gameResult) {
       foley.cue(state.gameResult);
       duck(1.6);
     }
-    if (state.model !== previous.model) { foley.cue("model"); duck(.86); }
+    if (!session && state.model !== previous.model) { foley.cue("model"); duck(.86); }
     if (inside !== cockpit) {
       cabin.frequency.setTargetAtTime(inside ? 1650 : 16000, now, .066);
       if (game && previous.isGameMode && active) foley.cue("camera");
@@ -147,7 +148,8 @@ function createMix(ctx: AudioContext, read: () => AudioScene) {
     score.update({
       enabled: (active || (state.gameIntroActive && !settings.classic)) && !settings.muted && settings.music > 0,
       classic: settings.classic,
-      game, speed, track: state.gameBgmSrc, duck: state.gameIntroActive || now < duckUntil || gear < 0,
+      game, speed, theme: state.theme, track: state.gameBgmSrc, session: state.gameSessionKey,
+      duck: state.gameIntroActive || now < duckUntil || gear < 0,
     });
     previous = state;
   }

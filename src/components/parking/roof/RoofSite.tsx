@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
+import { outdoorLampsOn, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 import { siteStripZ, hoistLanes, hoistLaneWidth, type Hoists } from "../../../config/roofLayout";
 import { barrierMaterials } from "../concreteMaterials";
 import { getParkingPaintMaterial } from "../parkingAsphalt";
@@ -149,7 +149,8 @@ function lampBloom() {
 
 export default function RoofSite({ hoists }: { hoists: React.RefObject<Hoists> }) {
   const far=useRef<THREE.Group>(null);
-  const period=useDrivingEnvironment(s=>s.period);
+  const weather=useDrivingEnvironment();
+  const {period}=weather;
   const glow={night:1,dusk:.78,dawn:.36,day:.025}[period];
   const geometry=useMemo(siteGeometry,[]);
   const halo=useMemo(lampBloom,[]);
@@ -178,11 +179,13 @@ export default function RoofSite({ hoists }: { hoists: React.RefObject<Hoists> }
     <mesh geometry={geometry.lenses}>
       <meshBasicMaterial color={[6*glow,4.6*glow,2.65*glow]} toneMapped={false} />
     </mesh>
-    {towers.map(([x,y,z],i)=><sprite key={i} position={[x,y,z]} scale={[2.25,2.25,1]} renderOrder={4}>
-      <spriteMaterial map={halo} color="#ffce81" opacity={glow*.66} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
-    </sprite>)}
-    <pointLight position={[3.55,3.9,1.3]} color="#ffc576" intensity={glow*99} distance={10} />
-    <pointLight position={[-6.25,4.85,1.2]} color="#ffce87" intensity={glow*95} distance={10} />
-    <pointLight position={[.4,4,-9.6]} color="#ffc982" intensity={glow*94} distance={10} />
+    {outdoorLampsOn(weather) && <>
+      {towers.map(([x,y,z],i)=><sprite key={i} position={[x,y,z]} scale={[2.25,2.25,1]} renderOrder={4}>
+        <spriteMaterial map={halo} color="#ffce81" opacity={glow*.66} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
+      </sprite>)}
+      <pointLight position={[3.55,3.9,1.3]} color="#ffc576" intensity={glow*99} distance={10} />
+      <pointLight position={[-6.25,4.85,1.2]} color="#ffce87" intensity={glow*95} distance={10} />
+      <pointLight position={[.4,4,-9.6]} color="#ffc982" intensity={glow*94} distance={10} />
+    </>}
   </group>;
 }

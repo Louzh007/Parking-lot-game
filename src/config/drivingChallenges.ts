@@ -79,6 +79,7 @@ export const runwayStrip: Zone = [-runwayHalfWidth, runwayHalfWidth, -74, 54];
 const takeoffZ = 42;
 const travelFactor = 10;
 const clearZ = -62;
+const jetHalfLength = 4.24;
 
 export function flightEvent(elapsed: number | null) {
   const t = elapsed === null ? 0 : elapsed % flightPeriod;
@@ -89,13 +90,25 @@ export function flightEvent(elapsed: number | null) {
   const phase = elapsed === null ? "idle" : t < warningSeconds ? "warning"
     : z > clearZ ? "passing" : "clear";
   const zone: Zone | null = phase === "passing"
-    ? [-runwayHalfWidth, runwayHalfWidth, z-4.24, z+4.24] : null;
+    ? [-runwayHalfWidth, runwayHalfWidth, z-jetHalfLength, z+jetHalfLength] : null;
   const seconds = elapsed === null ? 0 : Math.ceil((travel > 0 ? flightPeriod : 0) + warningSeconds - t);
   return { x: runwayX, y, z, travel, pitch: Math.min(.33, rise*.013), zone, phase,
     seconds, warning: phase === "warning", closed: phase === "warning" || phase === "passing" };
 }
 
 export type DeckFlight = ReturnType<typeof flightEvent>;
+
+// Solve for the tail crossing between frames. The jet can still pass over
+// the far end of the deck after its collision zone has cleared the runway.
+export function jetWakeStart(flight: DeckFlight, carZ: number) {
+  if (!flight.travel || flight.z + jetHalfLength > carZ || carZ > takeoffZ + jetHalfLength) return null;
+  // Let the tail clear the car before the spray arrives.
+  return Math.sqrt((takeoffZ + jetHalfLength - carZ) / travelFactor) + .3;
+}
+
+export function jetWakeStrength(age: number) {
+  return ramp(age / .12) * ramp((1.4 - age) / 1.12);
+}
 
 // Inset strips of the moving model's top-down silhouette, in deck coordinates.
 // [half width, front Z, back Z]. The runway strip is only for guidance.

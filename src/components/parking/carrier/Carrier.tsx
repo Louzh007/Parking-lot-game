@@ -2,9 +2,10 @@ import { useFrame } from "@react-three/fiber";
 import type { DeckFlight } from "../../../config/drivingChallenges";
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
+import { outdoorLampsOn, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 import { railPath, railWidth, runwayHalfWidth, towers, perimeter } from "../../../config/carrierLayout";
 import Aircraft from "./Aircraft";
+import JetWake from "./JetWake";
 import Deck from "./Deck";
 import Ocean from "./Ocean";
 import Island from "./Island";
@@ -159,10 +160,12 @@ function RunwayLights({clock,flight}: {
   return <primitive object={lamps} />;
 }
 
-export default function Carrier({clock,flight}: {
+export default function Carrier({clock,flight,carRef}: {
+  carRef: React.RefObject<THREE.Group | null>;
   clock:React.RefObject<number>; flight:React.RefObject<DeckFlight>;
 }){
-  const period=useDrivingEnvironment(s=>s.period);
+  const weather=useDrivingEnvironment();
+  const {period}=weather;
   const gain={dusk:1,day:.04,night:1.12,dawn:.5}[period];
   const {metal,glass,halo}=useMemo(fittings,[]);
   useEffect(()=>()=>{metal.dispose();glass.dispose();halo.dispose();},[metal,glass,halo]);
@@ -172,15 +175,18 @@ export default function Carrier({clock,flight}: {
     <RunwayLights clock={clock} flight={flight} />
     <group position={[-15,0,-10]} scale={1.52}><Island /></group>
     <Aircraft flight={flight} />
+    <JetWake flight={flight} carRef={carRef} />
     <Service />
     <mesh geometry={metal} receiveShadow castShadow><meshLambertMaterial vertexColors /></mesh>
     <mesh geometry={glass}><meshBasicMaterial vertexColors toneMapped={false} color={[gain*4.5,gain*4.5,gain*4.5]} /></mesh>
-    {towers.map(([x,z])=><sprite key={z} position={[x,height,z]} scale={[3.2,3.2,1]}>
-      <spriteMaterial map={halo} opacity={gain*.63} color="#ffdcad" blending={THREE.AdditiveBlending} transparent depthWrite={false} />
-    </sprite>)}
-    <pointLight position={[6.4,4.55,6.1]} distance={13} color="#ffdaa2" intensity={gain*142} />
-    <pointLight position={[-6.3,4.25,-2.6]} distance={14} color="#ffda9a" intensity={gain*143} />
-    <pointLight position={[6.4,4,-14]} distance={15} color="#ffd69b" intensity={gain*106} />
-    <pointLight position={[-6.3,4.1,-30]} distance={14} color="#ffe1af" intensity={gain*133} />
+    {outdoorLampsOn(weather) && <>
+      {towers.map(([x,z])=><sprite key={z} position={[x,height,z]} scale={[3.2,3.2,1]}>
+        <spriteMaterial map={halo} opacity={gain*.63} color="#ffdcad" blending={THREE.AdditiveBlending} transparent depthWrite={false} />
+      </sprite>)}
+      <pointLight position={[6.4,4.55,6.1]} distance={13} color="#ffdaa2" intensity={gain*142} />
+      <pointLight position={[-6.3,4.25,-2.6]} distance={14} color="#ffda9a" intensity={gain*143} />
+      <pointLight position={[6.4,4,-14]} distance={15} color="#ffd69b" intensity={gain*106} />
+      <pointLight position={[-6.3,4.1,-30]} distance={14} color="#ffe1af" intensity={gain*133} />
+    </>}
   </group>;
 }

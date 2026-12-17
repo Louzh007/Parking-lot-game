@@ -17,7 +17,7 @@ const bundled = await build({
 });
 const mod = { exports: {} };
 new Function("module", "require", bundled.outputFiles[0].text)(mod, require);
-const { parkedCarHullPoints, transformParkedCarHullPoints } = mod.exports;
+const { parkedCarHullPoints, parkedCarShadow, transformParkedCarHullPoints } = mod.exports;
 
 const OCTAHEDRON = new Float32Array([
   1, 0, 0, -1, 0, 0,
@@ -63,6 +63,23 @@ test("parked car hull is built from body vertices only", () => {
   const bounds = boundsOf(hull);
   assert.deepEqual(bounds.min.toArray(), [-1, -1, -1]);
   assert.deepEqual(bounds.max.toArray(), [1, 1, 1]);
+});
+
+test("each parked car casts from its own invisible mesh using the shared collision hull", () => {
+  const model = octahedronModel();
+  const first = parkedCarShadow(model);
+  const second = parkedCarShadow(model);
+  assert.notEqual(first, second);
+  assert.equal(first.geometry, second.geometry);
+  assert.equal(first.geometry.getAttribute("position").count, 8 * 3);
+  first.geometry.computeBoundingBox();
+  assert.ok(first.geometry.boundingBox.equals(boundsOf(parkedCarHullPoints(model))));
+  assert.equal(first.castShadow, true);
+  assert.equal(first.material.visible, true);
+  assert.equal(first.material.colorWrite, false);
+  assert.equal(first.material.depthWrite, false);
+  assert.equal(first.userData.shadowProxy, true);
+  assert.equal(first.parent, null);
 });
 
 test("parked car hull transform matches visual scale and heading", () => {

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { gateLamps } from "../../../config/northernLots";
-import { useDrivingEnvironment } from "../../../config/drivingEnvironment";
+import { outdoorLampsOn, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 import { applyParkingAsphaltUVs, getParkingAsphaltMaterial, updateParkingRain } from "../parkingAsphalt";
 import Landscape from "./Landscape";
 import Lodges from "./Lodges";
@@ -42,7 +42,8 @@ function frozenLot(){
 }
 
 export default function Iceland(){
-  const {period,rain}=useDrivingEnvironment();
+  const weather=useDrivingEnvironment();
+  const {period,rain}=weather;
   const ground=useMemo(frozenLot,[]);
   useFrame(({clock})=>updateParkingRain(rain,clock.elapsedTime),-1);
   useEffect(()=>()=>{ground.geometry.dispose();ground.material.dispose();},[ground]);
@@ -50,7 +51,9 @@ export default function Iceland(){
   return <group name="iceland">
     <mesh {...ground} receiveShadow />
     <Landscape /><Lodges /><Rails />
-    {gateLamps.map(([x,z])=><pointLight key={x} position={[x,2.05,z]} color="#ffca87" intensity={glow*38} distance={7.6}/>)}
-    <pointLight position={[-3,2.56,-10.85]} color="#ffca92" intensity={glow*49} distance={9}/>
+    {outdoorLampsOn(weather) && <>
+      {gateLamps.map(([x,z])=><pointLight key={x} position={[x,2.05,z]} color="#ffca87" intensity={glow*38} distance={7.6}/>)}
+      <pointLight position={[-3,2.56,-10.85]} color="#ffca92" intensity={glow*49} distance={9}/>
+    </>}
   </group>;
 }

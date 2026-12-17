@@ -580,7 +580,7 @@ function App() {
         <BloomEffect isGameMode={isGameMode} />
         {playing &&
           <DrivingResolution onLimit={setGameDprLimit} />}
-        {theme !== "carrier" && theme !== "iceland" && theme !== "garage" && <Huangjing isGameMode={isGameMode} />}
+        <Huangjing isGameMode={isGameMode} theme={theme ?? (currentLevelConfig.districtLot ? "city" : undefined)} />
       </Canvas>
       {showCockpitFeeds && <CockpitMirrorOverlay viewports={mirrorViewports} />}
 

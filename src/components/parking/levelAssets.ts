@@ -30,7 +30,7 @@ export function preloadLevel(level: GameLevel) {
     useGLTF.preload("./models/dianpingche.glb");
   }
   if (!theme || theme === "city") {
-    useGLTF.preload(`${import.meta.env.BASE_URL}models/parking-streetlamp.glb`);
+    if (level.districtLot) useGLTF.preload(`${import.meta.env.BASE_URL}models/parking-streetlamp.glb`);
     return;
   }
   void scenery[theme]();

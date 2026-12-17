@@ -88,9 +88,7 @@ function MedianLight({ x, brightness }: { x: number; brightness: number }) {
   return <>
     <primitive object={target} />
     <spotLight target={target} position={[x-.4, 2.9, .14]} color="#ffd196"
-      angle={1.09} penumbra={.62} distance={8} decay={2} intensity={brightness*63}
-      castShadow shadow-mapSize-width={768} shadow-mapSize-height={768}
-      shadow-camera-near={.26} shadow-camera-far={8} shadow-normalBias={.012} shadow-bias={-.0003} />
+      angle={1.09} penumbra={.62} distance={8} decay={2} intensity={brightness*63} />
   </>;
 }
 
@@ -146,11 +144,14 @@ export default function DistrictLot() {
       <RigidBody type="fixed" colliders={false} userData={{ type: "parking-structure", part: "road-curb" }}>
         <ConvexHullCollider args={[hull]} activeCollisionTypes={rapier.ActiveCollisionTypes.ALL} />
       </RigidBody>
-      {light.windows > 0 && median.lamps.map(x => <MedianLight key={x} x={x} brightness={light.windows} />)}
-      <pointLight position={[-10.9, 2.8, 1.3]} intensity={light.windows*49}
-        distance={6.8} decay={2} color="#ffce88" />
-      <pointLight position={[-1.1, 2.9, -10.48]} intensity={light.windows*83}
-        distance={7.5} decay={2} color="#ffd092" />
+      {/* 只由场景方向光投影，避免为两盏路灯重复绘制周围车辆。 */}
+      {light.windows > 0 && <>
+        {median.lamps.map(x => <MedianLight key={x} x={x} brightness={light.windows} />)}
+        <pointLight position={[-10.9, 2.8, 1.3]} intensity={light.windows*49}
+          distance={6.8} decay={2} color="#ffce88" />
+        <pointLight position={[-1.1, 2.9, -10.48]} intensity={light.windows*83}
+          distance={7.5} decay={2} color="#ffd092" />
+      </>}
     </group>
   );
 }

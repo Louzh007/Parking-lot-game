@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
 
-const hullCache = new WeakMap<THREE.Object3D, Float32Array>();
+const hullCache = new WeakMap<THREE.Object3D, { points: Float32Array; geometry: ConvexGeometry }>();
+const shadowMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
 /**
  * 从车模实际网格提取凸包顶点（模型自身局部坐标，Y 向上）。
@@ -9,7 +10,7 @@ const hullCache = new WeakMap<THREE.Object3D, Float32Array>();
  * 旧实现直接使用 Box3，长方体四个角会超出圆润的车头、车尾和车身收窄处，
  * 看起来没碰到就已经报碰撞。凸包贴合车身轮廓，同一款车的所有占位车共用一次计算。
  */
-export function parkedCarHullPoints(model: THREE.Object3D): Float32Array {
+function parkedCarHull(model: THREE.Object3D) {
   const cached = hullCache.get(model);
   if (cached) return cached;
 
@@ -47,11 +48,23 @@ export function parkedCarHullPoints(model: THREE.Object3D): Float32Array {
     seen.add(key);
     hull.push(x, y, z);
   }
-  hullGeometry.dispose();
-
-  const result = new Float32Array(hull);
+  // 同一个凸包用于碰撞检测和投影。深度贴图只需要顶点位置。
+  hullGeometry.deleteAttribute("normal");
+  const result = { points: new Float32Array(hull), geometry: hullGeometry };
   hullCache.set(model, result);
   return result;
+}
+
+export function parkedCarHullPoints(model: THREE.Object3D) {
+  return parkedCarHull(model).points;
+}
+
+export function parkedCarShadow(model: THREE.Object3D) {
+  const shadow = new THREE.Mesh(parkedCarHull(model).geometry, shadowMaterial);
+  shadow.castShadow = true;
+  shadow.userData.shadowProxy = true;
+  shadow.raycast = () => {};
+  return shadow;
 }
 
 /**

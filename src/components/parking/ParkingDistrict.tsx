@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { getLighting, useDrivingEnvironment } from "../../config/drivingEnvironment";
+import { perimeterLamp } from "./perimeterLamp";
 import { median } from "../../config/districtMedian";
 
 import { districtAtlas, districtBlocks, facadeVertex, facadeFragment } from "./districtSkyline";
@@ -27,11 +28,40 @@ function Instances({ matrices, children, geometry, material }: {
   );
 }
 
+function LensMaterial({ brightness }: { brightness: number }) {
+  return <meshStandardMaterial color="#e6d3b0" emissive="#ffd8a2" emissiveIntensity={brightness*18} />;
+}
+
+function MedianLamps({ brightness }: { brightness: number }) {
+  const { scene } = useGLTF(`${import.meta.env.BASE_URL}models/parking-streetlamp.glb`);
+  const parts = useMemo(() => {
+    const posts = median.lamps.map(x => new THREE.Matrix4().makeTranslation(x, median.pavingHeight, 0));
+    const parts: { mesh: THREE.Mesh<THREE.BufferGeometry,THREE.Material>; transforms: THREE.Matrix4[] }[] = [];
+    scene.updateMatrixWorld(true);
+    scene.traverse(mesh => {
+      if (mesh instanceof THREE.Mesh) parts.push({
+        mesh, transforms: posts.map(m => m.clone().multiply(mesh.matrixWorld)),
+      });
+    });
+    return parts;
+  }, [scene]);
+  return parts.map(({ mesh, transforms }) => mesh.material.name === "Warm opal lens"
+    ? <Instances matrices={transforms} key={mesh.uuid} geometry={mesh.geometry}>
+        <LensMaterial brightness={brightness} />
+      </Instances>
+    : <Instances matrices={transforms} key={mesh.uuid} geometry={mesh.geometry} material={mesh.material} />
+  );
+}
+
 function PerimeterLamps({ radius, brightness, district }: { radius: number; brightness: number; district?: boolean }) {
   const uniforms = useMemo(() => ({ strength: { value: 0 } }), []);
   useLayoutEffect(() => { uniforms.strength.value = brightness; }, [uniforms, brightness]);
-  const { scene } = useGLTF(`${import.meta.env.BASE_URL}models/parking-streetlamp.glb`);
-  const { parts, pools } = useMemo(() => {
+  const lamp = useMemo(perimeterLamp, []);
+  useLayoutEffect(() => () => {
+    lamp.frame.dispose();
+    lamp.lenses.dispose();
+  }, [lamp]);
+  const { posts, pools } = useMemo(() => {
     const posts: THREE.Matrix4[] = [];
     const pools: THREE.Matrix4[] = [];
     for (let side = 0; side < 4; side++) {
@@ -43,26 +73,17 @@ function PerimeterLamps({ radius, brightness, district }: { radius: number; brig
           .multiply(new THREE.Matrix4().makeRotationX(-Math.PI/2)));
       }
     }
-    if (district) {
-      for (const x of median.lamps) posts.push(new THREE.Matrix4().makeTranslation(x, median.pavingHeight, 0));
-    }
-    const parts: { mesh: THREE.Mesh<THREE.BufferGeometry,THREE.Material>; transforms: THREE.Matrix4[] }[] = [];
-    scene.updateMatrixWorld(true);
-    scene.traverse(mesh => {
-      if (mesh instanceof THREE.Mesh) parts.push({
-        mesh, transforms: posts.map(m => m.clone().multiply(mesh.matrixWorld)),
-      });
-    });
-    return { parts, pools };
-  }, [radius, scene, district]);
+    return { posts, pools };
+  }, [radius]);
   return (
     <>
-      {parts.map(({ mesh, transforms }) => mesh.material.name === "Warm opal lens"
-        ? <Instances matrices={transforms} key={mesh.uuid} geometry={mesh.geometry}>
-            <meshStandardMaterial color="#e6d3b0" emissive="#ffd8a2" emissiveIntensity={brightness*18} />
-          </Instances>
-        : <Instances matrices={transforms} key={mesh.uuid} geometry={mesh.geometry} material={mesh.material} />
-      )}
+      {district && <MedianLamps brightness={brightness} />}
+      <Instances matrices={posts} geometry={lamp.frame}>
+        <meshStandardMaterial vertexColors metalness={.32} roughness={.72} />
+      </Instances>
+      <Instances matrices={posts} geometry={lamp.lenses}>
+        <LensMaterial brightness={brightness} />
+      </Instances>
       {brightness > 0 && <Instances matrices={pools}>
         <planeGeometry args={[11,8]} />
         <shaderMaterial transparent depthWrite={false} blending={THREE.AdditiveBlending}
