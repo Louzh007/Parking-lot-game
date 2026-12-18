@@ -18,6 +18,8 @@ import { CockpitReverseDisplay } from "./CockpitReverseDisplay";
 import { CockpitMirrorViews, type MirrorViewports } from "./CockpitMirrorViews";
 import { snowRails, garageBarriers } from "../config/northernLots";
 import { carrierBarriers } from "../config/carrierLayout";
+import { createGarageRace } from "../config/garageRace";
+import GarageRival from "./parking/garage/GarageRival";
 import { isScenicLot, type GameLevel } from "../config/gameLevels";
 import type { VehicleConfig } from "../config/vehicles";
 
@@ -51,6 +53,7 @@ interface GamePhysicsSceneProps {
   mirrorViewports: MirrorViewports;
   onSceneReady: () => void;
   onScrape: () => void;
+  onRaceLost: () => void;
   onCollision: (damage: number, fatal?: boolean) => void;
   onSyncWheelSpeed: (speed: number) => void;
   onExitGame: () => void;
@@ -83,6 +86,7 @@ export default function GamePhysicsScene({
   onSceneReady,
   onCollision,
   onScrape,
+  onRaceLost,
   onSyncWheelSpeed,
   onExitGame,
   onParked,
@@ -97,7 +101,8 @@ export default function GamePhysicsScene({
   const hoists = useRef(useMemo(createHoists, []));
   const warningSource = useRef("");
   const notice = useRef("");
-  const garageHorn = useRef(false);
+  // 每次重试由 resetKey 重建整个场景，切换车款则保留抢位进度。
+  const [race] = useState(() => theme === "garage" && !isCustomGame ? createGarageRace() : null);
   const endOnImpact = () => {
     fatalHit.current = true;
     onSyncWheelSpeed(0);
@@ -110,7 +115,7 @@ export default function GamePhysicsScene({
     clock.current += dt;
     const t = clock.current;
     if (!theme) return;
-    const pos = theme === "garage" || theme === "carrier" || theme === "roof"
+    const pos = theme === "carrier" || theme === "roof"
       ? gameCarRBRef.current?.translation() : undefined;
     const x = pos?.x ?? currentLevelConfig.initialPos[0];
     let deckMessage = "";
@@ -159,10 +164,6 @@ export default function GamePhysicsScene({
     if (message !== notice.current) {
       notice.current = message;
       onNotice(message);
-    }
-    if (theme === "garage" && !garageHorn.current && t > 16 && pos && pos.z > 3) {
-      garageHorn.current = true;
-      soundEvent({ type: "scene", cue: "horn" });
     }
   }, -.6);
   // 在物理更新 (-0.2) 后、停车结算 (0) 前检查，首次出圈后无需再读车身位置。
@@ -213,6 +214,7 @@ export default function GamePhysicsScene({
           cameraMode={drivingCameraMode}
           enableSpaceJump={isSpaceJumpEnabled}
           challenge={{theme: theme ?? "city", clock, fatalHit}}
+          garageRace={race}
           frozen={!running}
           fixedZones={barriers}
           onBarrierHit={theme === "garage" ? flashWall : undefined}
@@ -227,6 +229,8 @@ export default function GamePhysicsScene({
           initialPos={currentLevelConfig.initialPos}
           initialRotY={currentLevelConfig.initialRotY}
         />
+        {race && <GarageRival race={race} player={gameCarRBRef} vehicle={currentVehicle}
+          running={running} onLost={onRaceLost} />}
         <ReverseSensor body={gameCarRBRef} speed={wheelSpeedRef} footprint={currentVehicle.footprint}
           enabled={showCockpitFeeds} radar={radar} />
         <ParkingLevel

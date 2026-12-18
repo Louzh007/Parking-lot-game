@@ -132,8 +132,7 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
     return bindCockpitInput(canvas, mainCamera, display.panel, display, action => {
       soundEvent({ type: "console" });
       const audio = useAudioSettings.getState();
-      if (action === "switchTrack") useAudioSettings.setState({ classic: !audio.classic });
-      else if (action === "music") {
+      if (action === "music") {
         if (audio.music) previousMusicVolume = audio.music;
         useAudioSettings.setState({ music: audio.music ? 0 : previousMusicVolume });
       } else display.pending = action;
@@ -167,7 +166,8 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
 
     const now = performance.now();
     const speed = wheelSpeedRef.current;
-    const readout = drivingReadout(speed, useInputStore.getState().keys);
+    const { keys, gear: selectedGear } = useInputStore.getState();
+    const readout = drivingReadout(speed, keys, undefined, undefined, selectedGear);
     const { kmh, gear } = readout;
     const { mode, progress } = display.cameraSwitch(gear === "R", now, display.pending);
     display.pending = undefined;
@@ -181,7 +181,7 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
     car.getWorldQuaternion(carRotation.current);
     const steering = car.getObjectByName("zuoqianlunParent")?.rotation.y ?? 0;
     if (paint) {
-      const { classic, music, muted } = useAudioSettings.getState();
+      const { music, muted } = useAudioSettings.getState();
       const { period, rain } = useDrivingEnvironment.getState();
       const time = new Date().toTimeString().slice(0,5);
       const { x, z } = carPosition.current;
@@ -189,12 +189,12 @@ export function CockpitReverseDisplay({ vehicle, carVisualRef, wheelSpeedRef, le
       const yaw = Math.atan2(2*(q.w*q.y-q.x*q.z), 1-2*(q.y*q.y+q.z*q.z));
       const scan = radar.current;
       // No canvas repaint or texture upload when the dashboard is unchanged.
-      const signature = [mode, classic, music, muted, display.hover, gear, kmh, time, period, rain, targets, bonusStarCollected, Math.round(progress*100),
+      const signature = [mode, music, muted, display.hover, gear, kmh, time, period, rain, targets, bonusStarCollected, Math.round(progress*100),
         Math.round(steering*50), scan.alerts?.map(d => Math.round(d*100)).join(","), ...scan.distances.map(d => Math.round(d*100)),
         ...(live ? [] : [Math.round(x*20), Math.round(z*20), Math.round(yaw*100)])].join("/");
       if (signature !== display.signature) {
         display.warning = drawCockpit(display.ctx, lot, { mode, progress, gear, kmh, steering, speed, time,
-          hover: display.hover, classic, music, muted,
+          hover: display.hover, music, muted,
           period, rain, targets, x, z, yaw, radar: scan });
         display.cluster?.update(readout);
         display.ui.needsUpdate = true;

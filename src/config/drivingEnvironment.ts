@@ -35,9 +35,9 @@ export const useDrivingEnvironment = create<DrivingEnvironment>((set) => ({
 }));
 
 // A themed arrival never replaces the player's saved weather.
-export function enterSceneWeather(arrival: Period) {
+export function enterSceneWeather(arrival: Period, arrivalRain = false) {
   const { period, rain } = useDrivingEnvironment.getState();
-  useDrivingEnvironment.setState({ previousWeather: { period, rain }, period: arrival, rain: false });
+  useDrivingEnvironment.setState({ previousWeather: { period, rain }, period: arrival, rain: arrivalRain });
   return () => useDrivingEnvironment.setState({ period, rain, previousWeather: undefined });
 }
 

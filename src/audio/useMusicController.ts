@@ -90,6 +90,8 @@ function createMix(ctx: AudioContext, read: () => AudioScene) {
     const settings = useAudioSettings.getState();
     const now = ctx.currentTime;
     const game = state.isGameMode;
+    // Game levels always play the original score; the classic library is a showroom option only.
+    const classic = !game && settings.classic;
     const active = !state.editor && !state.gameIntroActive && !state.gameResult && !state.isLoading;
     const speed = active ? state.wheelSpeedRef.current : 0;
     const keys = useInputStore.getState().keys;
@@ -146,8 +148,8 @@ function createMix(ctx: AudioContext, read: () => AudioScene) {
       sheltered: game && weather.rain && !!car && isSheltered(position.x, position.y, position.z),
     });
     score.update({
-      enabled: (active || (state.gameIntroActive && !settings.classic)) && !settings.muted && settings.music > 0,
-      classic: settings.classic,
+      enabled: (active || (state.gameIntroActive && !classic)) && !settings.muted && settings.music > 0,
+      classic,
       game, speed, theme: state.theme, track: state.gameBgmSrc, session: state.gameSessionKey,
       duck: state.gameIntroActive || now < duckUntil || gear < 0,
     });

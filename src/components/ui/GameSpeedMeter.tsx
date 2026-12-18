@@ -53,10 +53,10 @@ export default function GameSpeedMeter({
       const signedSpeed =
         wheelSpeedRef?.current ?? runtimeVehicleState.wheelSpeed;
       const absSpeed = Math.abs(signedSpeed);
-      const keys = useInputStore.getState().keys;
+      const { keys, gear: selectedGear } = useInputStore.getState();
 
       const { gear, ratio, kmh: dispSpeed } = drivingReadout(
-        signedSpeed, keys, maxWheelSpeed, maxDisplaySpeed,
+        signedSpeed, keys, maxWheelSpeed, maxDisplaySpeed, selectedGear,
       );
       const litCount =
         absSpeed < 0.006 ? 0 : Math.max(1, Math.ceil(ratio * BAR_COUNT));

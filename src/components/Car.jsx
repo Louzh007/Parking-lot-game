@@ -630,45 +630,56 @@ const Car = ({
     }
 
     // --- 处理转向 ---
+    const touchSteer = runtimeVehicleState.steerInput;
+    if (touchSteer !== null) {
+      const targetAngle = THREE.MathUtils.clamp(touchSteer, -1, 1) * MAX_TURN_ANGLE;
+      const nextAngle =
+        zuoqianlunParent.current.rotation.y +
+        (targetAngle - zuoqianlunParent.current.rotation.y) * 0.35;
+      zuoqianlunParent.current.rotation.y = nextAngle;
+      youqianlunParent.current.rotation.y = nextAngle;
+    } else {
+      // 如果按下了 A 键（左转）
+      if (activeKeys.a) {
+        zuoqianlunParent.current.rotation.y += TURN_ANGLE;
+        zuoqianlunParent.current.rotation.y = Math.min(
+          zuoqianlunParent.current.rotation.y,
+          MAX_TURN_ANGLE,
+        );
+        youqianlunParent.current.rotation.y += TURN_ANGLE;
+        youqianlunParent.current.rotation.y = Math.min(
+          youqianlunParent.current.rotation.y,
+          MAX_TURN_ANGLE,
+        );
+      }
+      // 如果按下了 D 键（右转）
+      if (activeKeys.d) {
+        zuoqianlunParent.current.rotation.y -= TURN_ANGLE;
+        zuoqianlunParent.current.rotation.y = Math.max(
+          zuoqianlunParent.current.rotation.y,
+          -MAX_TURN_ANGLE,
+        );
+        youqianlunParent.current.rotation.y -= TURN_ANGLE;
+        youqianlunParent.current.rotation.y = Math.max(
+          youqianlunParent.current.rotation.y,
+          -MAX_TURN_ANGLE,
+        );
+      }
 
-    // 如果按下了 A 键（左转）
-    if (activeKeys.a) {
-      zuoqianlunParent.current.rotation.y += TURN_ANGLE;
-      zuoqianlunParent.current.rotation.y = Math.min(
-        zuoqianlunParent.current.rotation.y,
-        MAX_TURN_ANGLE,
-      );
-      youqianlunParent.current.rotation.y += TURN_ANGLE;
-      youqianlunParent.current.rotation.y = Math.min(
-        youqianlunParent.current.rotation.y,
-        MAX_TURN_ANGLE,
-      );
-    }
-    // 如果按下了 D 键（右转）
-    if (activeKeys.d) {
-      zuoqianlunParent.current.rotation.y -= TURN_ANGLE;
-      zuoqianlunParent.current.rotation.y = Math.max(
-        zuoqianlunParent.current.rotation.y,
-        -MAX_TURN_ANGLE,
-      );
-      youqianlunParent.current.rotation.y -= TURN_ANGLE;
-      youqianlunParent.current.rotation.y = Math.max(
-        youqianlunParent.current.rotation.y,
-        -MAX_TURN_ANGLE,
-      );
-    }
+      // 松开转向键后轮胎自动回正
+      if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
+        zuoqianlunParent.current.rotation.y *= 0.9;
+        youqianlunParent.current.rotation.y *= 0.9;
 
-    // 松开转向键后轮胎自动回正
-    if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
-      zuoqianlunParent.current.rotation.y *= 0.9;
-      youqianlunParent.current.rotation.y *= 0.9;
-
-      // 车身回正
-      const newRotation = carbodyRotationx.current * 0.95;
-      carbodyRotationx.current =
-        Math.abs(newRotation) < 0.002 ? 0 : newRotation;
-      carbodyParent.current.rotation.x = carbodyRotationx.current;
+        // 车身回正
+        const newRotation = carbodyRotationx.current * 0.95;
+        carbodyRotationx.current =
+          Math.abs(newRotation) < 0.002 ? 0 : newRotation;
+        carbodyParent.current.rotation.x = carbodyRotationx.current;
+      }
     }
+    runtimeVehicleState.steerVisualDeg =
+      -(zuoqianlunParent.current.rotation.y / MAX_TURN_ANGLE) * 120;
 
     // 接近零时强制归零
     if (Math.abs(zuoqianlunParent.current.rotation.y) < 0.001) {

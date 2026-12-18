@@ -13,9 +13,11 @@ const edges = [
 ] as const;
 
 export const gateLamps = [[-4.5,4.05],[4.5,4.05]] as const;
+export const gateLampPoleHeight = 2.12;
+export const gateLampTop = gateLampPoleHeight + .538 + .092/2;
 export const snowRails = [
   ...edges,
-  ...gateLamps.map(([x,z])=>[x-.14,x+.14,z-.14,z+.14] as const),
+  ...gateLamps.map(([x,z])=>[x-.14,x+.14,z-.14,z+.14,gateLampTop] as const),
 ] as const;
 
 export const pillars = [

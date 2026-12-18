@@ -1,5 +1,6 @@
-import { deckDrift, iceSlip, iceSteering, lateralVelocity, rollingSpeed } from "../config/drivingChallenges";
+import { deckDrift, iceSlip, iceSteering, jumpStep, lateralVelocity, rollingSpeed } from "../config/drivingChallenges";
 import { hitsBarrier } from "../config/parkingCollision";
+import { touchesRival } from "../config/garageRace";
 import { createVehicleContacts, DAMAGE_SPEED } from "./parking/vehicleContacts";
 import { soundEvent } from "../audio/events";
 import { useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
@@ -13,7 +14,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { RigidBody, MeshCollider } from "@react-three/rapier";
 import { getVehicleConfig, getVehiclePaint } from "../config/vehicles";
 import { useDrivingEnvironment } from "../config/drivingEnvironment";
-import { createSteeringWheel } from "./steeringWheel";
+import { createSteeringWheel, STEERING_LOCK_DEG } from "./steeringWheel";
 import { vehicleShadow } from "./vehicleShadow";
 import { createVehicleLights } from "./vehicleLights";
 import { cloneVehicleScene, disposeVehicleScene } from "./vehicleScene";
@@ -54,11 +55,12 @@ const GameCar = ({
   carVisualRef = /** @type {import("react").RefObject<THREE.Group | null> | null} */ (null),
   keyPressed = undefined,
   enableSpaceJump = false,
+  garageRace = /** @type {import("../config/garageRace").GarageRace | null} */ (null),
   challenge = { theme: "", clock: { current: 0 }, fatalHit: { current: false } },
   frozen = false,
   fixedEdge = 0,
   onBarrierHit = /** @type {((index: number) => void) | undefined} */ (undefined),
-  fixedZones = /** @type {readonly (readonly [number, number, number, number])[] | undefined} */ (undefined),
+  fixedZones = /** @type {readonly import("../config/parkingCollision").Barrier[] | undefined} */ (undefined),
   health,
   onCollision,
   onScrape = /** @type {(() => void) | undefined} */ (undefined),
@@ -97,8 +99,10 @@ const GameCar = ({
 
   useEffect(() => {
     runtimeVehicleState.wheelSpeed = 0;
+    runtimeVehicleState.steerVisualDeg = 0;
     return () => {
       runtimeVehicleState.wheelSpeed = 0;
+      runtimeVehicleState.steerVisualDeg = 0;
     };
   }, [currentModel]);
 
@@ -113,7 +117,7 @@ const GameCar = ({
 
   const handleCollision = (event) => {
     const otherBody = event.other.rigidBody;
-    if (otherBody?.userData?.type === "ground") return;
+    if (otherBody?.userData?.type === "ground" || otherBody?.userData?.type === "garage-rival") return;
     stopAtObstacle(otherBody?.userData, otherBody?.handle);
   };
 
@@ -189,7 +193,9 @@ const GameCar = ({
       }
     });
     if (geoms.length === 0) return null;
-    return mergeGeometries(geoms);
+    const hull = mergeGeometries(geoms);
+    hull?.computeBoundingBox();
+    return hull;
   }, [activeHullRoot]);
   useEffect(() => () => mergedHullGeometry?.dispose(), [mergedHullGeometry]);
 
@@ -219,9 +225,6 @@ const GameCar = ({
   const WHEEL_RADIUS = vehicle.wheelRadius;
   const zhouju = vehicle.wheelbase;
   const MAX_TURN_ANGLE = 0.52;
-  const JUMP_IMPULSE = 0.15;
-  const AIR_JUMP_MULTIPLIER = 0.8;
-  const JUMP_GRAVITY = 0.3;
 
   const carbodyRotationz = useRef(0);
   const carbodyRotationx = useRef(0);
@@ -426,17 +429,19 @@ const GameCar = ({
   }
 
   // 悬挂：左右转弯摆动（纯视觉）
-  function update_xuangua_zuoyou(step, activeKeys) {
+  function update_xuangua_zuoyou(step, activeKeys, steerInput) {
     if (!carbodyParent.current) return;
     if (Math.abs(wheelSpeedRef.current) < 0.015) return;
 
     let currentRotationx = carbodyRotationx.current;
-    if (activeKeys.a) {
+    const turnLeft = activeKeys.a || (steerInput !== null && steerInput > 0.12);
+    const turnRight = activeKeys.d || (steerInput !== null && steerInput < -0.12);
+    if (turnLeft && !turnRight) {
       currentRotationx = Math.min(
         currentRotationx + xuanguajiasuzuoyou * step,
         MAX_xuanguajiaozuoyou,
       );
-    } else if (activeKeys.d) {
+    } else if (turnRight && !turnLeft) {
       currentRotationx = Math.max(
         currentRotationx - xuanguajiasuzuoyou * step,
         -MAX_xuanguajiaozuoyou,
@@ -473,26 +478,12 @@ const GameCar = ({
     const justPressedSpace = isSpacePressed && !wasSpacePressedRef.current;
 
     // 多段跳（可空中叠加）：只有「按下瞬间」触发，长按不会重复触发
-    if (enableSpaceJump && justPressedSpace) {
-      const isGrounded = worldPos.current.y <= baseYRef.current + 1e-3; // 地面误差
-      const jumpImpulse = isGrounded
-        ? JUMP_IMPULSE
-        : JUMP_IMPULSE * AIR_JUMP_MULTIPLIER;
-      verticalVelocityRef.current += jumpImpulse;
-    }
     wasSpacePressedRef.current = isSpacePressed;
-
-    const isGrounded = worldPos.current.y <= baseYRef.current + 1e-3; // 地面误差
-    if (enableSpaceJump || !isGrounded) {
-      verticalVelocityRef.current -= JUMP_GRAVITY * dt;
-      worldPos.current.y += verticalVelocityRef.current;
-      if (worldPos.current.y <= baseYRef.current) {
-        worldPos.current.y = baseYRef.current;
-        verticalVelocityRef.current = 0;
-      }
-    } else {
-      worldPos.current.y = baseYRef.current;
-      verticalVelocityRef.current = 0;
+    const height = worldPos.current.y - baseYRef.current;
+    if ((enableSpaceJump && justPressedSpace) || height > 0) {
+      const jump = jumpStep(height, verticalVelocityRef.current, enableSpaceJump && justPressedSpace, dt);
+      worldPos.current.y = baseYRef.current + jump.height;
+      verticalVelocityRef.current = jump.velocity;
     }
 
     // ---- 轮速更新 ----
@@ -513,7 +504,9 @@ const GameCar = ({
       syncSpeed(rollingSpeed(wheelSpeedRef.current, !!(activeKeys.s && activeKeys.w), slip, step));
     }
 
-    lights.update(activeKeys, wheelSpeedRef.current, lowBeam, delta);
+    const selectedGear = useInputStore.getState().gear;
+    const touchSteer = runtimeVehicleState.steerInput;
+    lights.update(activeKeys, wheelSpeedRef.current, lowBeam, delta, selectedGear, touchSteer);
 
     // ---- 旋转轮胎（纯视觉，改本地旋转完全没问题）----
     if (wheelSpeedRef.current !== 0) {
@@ -524,49 +517,68 @@ const GameCar = ({
     }
 
     // ---- 转向（纯视觉，改前轮父级本地旋转）----
-    if (activeKeys.a) {
-      zuoqianlunParent.current.rotation.y = Math.min(
-        zuoqianlunParent.current.rotation.y + TURN_ANGLE * step,
-        MAX_TURN_ANGLE,
-      );
-      youqianlunParent.current.rotation.y = Math.min(
-        youqianlunParent.current.rotation.y + TURN_ANGLE * step,
-        MAX_TURN_ANGLE,
-      );
-    }
-    if (activeKeys.d) {
-      zuoqianlunParent.current.rotation.y = Math.max(
-        zuoqianlunParent.current.rotation.y - TURN_ANGLE * step,
-        -MAX_TURN_ANGLE,
-      );
-      youqianlunParent.current.rotation.y = Math.max(
-        youqianlunParent.current.rotation.y - TURN_ANGLE * step,
-        -MAX_TURN_ANGLE,
-      );
-    }
-    if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
-      const steerReturnFactor = Math.pow(0.9, step);
-      zuoqianlunParent.current.rotation.y *= steerReturnFactor;
-      youqianlunParent.current.rotation.y *= steerReturnFactor;
+    if (touchSteer !== null) {
+      // 移动端方向盘连续模拟输入：高响应平滑追踪目标转角，松手后交回自动回正逻辑
+      const targetAngle = THREE.MathUtils.clamp(touchSteer, -1, 1) * MAX_TURN_ANGLE;
+      const follow = 1 - Math.exp(-26 * dt);
+      const nextAngle =
+        zuoqianlunParent.current.rotation.y +
+        (targetAngle - zuoqianlunParent.current.rotation.y) * follow;
+      zuoqianlunParent.current.rotation.y = nextAngle;
+      youqianlunParent.current.rotation.y = nextAngle;
+    } else {
+      if (activeKeys.a) {
+        zuoqianlunParent.current.rotation.y = Math.min(
+          zuoqianlunParent.current.rotation.y + TURN_ANGLE * step,
+          MAX_TURN_ANGLE,
+        );
+        youqianlunParent.current.rotation.y = Math.min(
+          youqianlunParent.current.rotation.y + TURN_ANGLE * step,
+          MAX_TURN_ANGLE,
+        );
+      }
+      if (activeKeys.d) {
+        zuoqianlunParent.current.rotation.y = Math.max(
+          zuoqianlunParent.current.rotation.y - TURN_ANGLE * step,
+          -MAX_TURN_ANGLE,
+        );
+        youqianlunParent.current.rotation.y = Math.max(
+          youqianlunParent.current.rotation.y - TURN_ANGLE * step,
+          -MAX_TURN_ANGLE,
+        );
+      }
+      if ((!activeKeys.a && !activeKeys.d) || (activeKeys.a && activeKeys.d)) {
+        const steerReturnFactor = Math.pow(0.9, step);
+        zuoqianlunParent.current.rotation.y *= steerReturnFactor;
+        youqianlunParent.current.rotation.y *= steerReturnFactor;
 
-      const newRotation = carbodyRotationx.current * Math.pow(0.95, step);
-      carbodyRotationx.current =
-        Math.abs(newRotation) < 0.002 ? 0 : newRotation;
-
+        const newRotation = carbodyRotationx.current * Math.pow(0.95, step);
+        carbodyRotationx.current =
+          Math.abs(newRotation) < 0.002 ? 0 : newRotation;
+      }
     }
     if (Math.abs(zuoqianlunParent.current.rotation.y) < 0.001) {
       zuoqianlunParent.current.rotation.y = 0;
       youqianlunParent.current.rotation.y = 0;
     }
 
-    steeringWheel.current?.update(zuoqianlunParent.current.rotation.y, MAX_TURN_ANGLE, delta);
+    const cockpitWheelRad = steeringWheel.current?.update(
+      zuoqianlunParent.current.rotation.y,
+      MAX_TURN_ANGLE,
+      delta,
+    );
+    // 与车内 3D 方向盘 1:1 实时同步转角（车内视角直接读取 3D 方向盘弧度，车外视角按相同 ±120° 锁止角映射）
+    runtimeVehicleState.steerVisualDeg =
+      typeof cockpitWheelRad === "number"
+        ? -(cockpitWheelRad * 180) / Math.PI
+        : -(zuoqianlunParent.current.rotation.y / MAX_TURN_ANGLE) * STEERING_LOCK_DEG;
 
     // Keep driver and interior on the same rigid frame. The exaggerated
     // suspension pose is for the exterior camera only.
     const moving = Math.abs(wheelSpeedRef.current) >= 0.01;
     if (moving) {
       update_xuangua(step, activeKeys);
-      update_xuangua_zuoyou(step, activeKeys);
+      update_xuangua_zuoyou(step, activeKeys, touchSteer);
     } else {
       carbodyRotationz.current *= Math.pow(.95, step);
       carbodyRotationx.current *= Math.pow(.95, step);
@@ -653,9 +665,17 @@ const GameCar = ({
       worldPos.current.x += deckDrift(clock.current, wheelSpeedRef.current) * step;
     }
 
+    // 预判使用即将提交给 Rapier 的车体底面，不能拿上一帧的刚体高度判断跳跃。
+    const bottom = enableSpaceJump
+      ? worldPos.current.y + (mergedHullGeometry?.boundingBox?.min.y ?? 0) * HULL_SCALE[1]
+      : -Infinity;
     if (fixedZones && hitsBarrier(worldPos.current.x, worldPos.current.z,
-      worldRotY.current, vehicle.footprint, fixedEdge, fixedZones, onBarrierHit && reportBarrier)) {
+      worldRotY.current, vehicle.footprint, fixedEdge, fixedZones, onBarrierHit && reportBarrier, bottom)) {
       stopAtObstacle({ type: "parking-structure", part: "wall" });
+    } else if (garageRace?.pose && touchesRival({
+      x: worldPos.current.x, z: worldPos.current.z, yaw: worldRotY.current,
+    }, vehicle.footprint, garageRace.pose)) {
+      stopAtObstacle({ type: "parking-structure", part: "lixiangbaimo" });
     } else {
       lastBarrier.current = -1;
     }

@@ -203,7 +203,7 @@ export function DrivingEnvironmentPanel({ id, levelPicker }: { id: string; level
         <span aria-hidden="true" />
       </button>}
       </>}
-      <AudioSettingsPanel embedded />
+      <AudioSettingsPanel embedded scorePicker={false} />
     </section>
   );
 }

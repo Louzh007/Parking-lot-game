@@ -1,4 +1,5 @@
 import type { GameLevel, ParkingLayoutSpot } from "./gameLevels";
+import { CAMPAIGN_PENALTY_PER_HIT, campaignWallet } from "./gameEconomy";
 
 const width = 1.3;
 const angle = -Math.PI / 4;
@@ -37,8 +38,8 @@ export const COAST_CHALLENGE: GameLevel = {
   loseText: "请问你开过车吗",
   loseSubText: "给我整无语了",
   timeLimitSec: 60,
-  wallet: 5000,
-  penaltyPerHit: 1000,
+  wallet: campaignWallet(2),
+  penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
   // 出生点位于上下两排车位之间的通道，车头朝左，需要绕行中央车位才能到达海边。
   initialPos: [0, 0, 1.57],
   initialRotY: Math.PI,

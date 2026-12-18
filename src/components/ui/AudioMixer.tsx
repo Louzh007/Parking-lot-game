@@ -26,7 +26,7 @@ function AudioMuteButton({ blurOnClick = false }: { blurOnClick?: boolean }) {
   );
 }
 
-export function AudioSettingsPanel({ id, embedded = false }: { id?: string; embedded?: boolean }) {
+export function AudioSettingsPanel({ id, embedded = false, scorePicker = true }: { id?: string; embedded?: boolean; scorePicker?: boolean }) {
   const settings = useAudioSettings();
   const { muted, classic } = settings;
 
@@ -55,10 +55,12 @@ export function AudioSettingsPanel({ id, embedded = false }: { id?: string; embe
           </label>
         );
       })}
-      <div className="audio-score" role="group" aria-label="配乐选择">
-        <button type="button" aria-pressed={!classic} onClick={() => useAudioSettings.setState({ classic: false })}>原创配乐</button>
-        <button type="button" aria-pressed={classic} onClick={() => useAudioSettings.setState({ classic: true })}>经典曲库</button>
-      </div>
+      {scorePicker && (
+        <div className="audio-score" role="group" aria-label="配乐选择">
+          <button type="button" aria-pressed={!classic} onClick={() => useAudioSettings.setState({ classic: false })}>原创配乐</button>
+          <button type="button" aria-pressed={classic} onClick={() => useAudioSettings.setState({ classic: true })}>经典曲库</button>
+        </div>
+      )}
     </section>
   );
 }

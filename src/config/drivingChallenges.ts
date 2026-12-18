@@ -1,15 +1,15 @@
 import { jetRows, runwayHalfWidth } from "./carrierLayout";
-import { hitsBarrier } from "./parkingCollision";
+import { hitsBarrier, type Barrier } from "./parkingCollision";
 import type { VehicleConfig } from "./vehicles";
 import type { GameLevel } from "./gameLevels";
 
 export type Zone = readonly [number, number, number, number];
 
-export function wallZones(level: GameLevel): Zone[] {
+export function wallZones(level: GameLevel): Barrier[] {
   // The editor still supports rotated, movable walls. Campaign walls are axis-aligned.
   if (!level.theme || level.theme === "city") return [];
-  const zones = level.walls.map<Zone>(({ position: [x,,z], args: [w,,d] }) =>
-    [x - w/2, x + w/2, z - d/2, z + d/2]);
+  const zones = level.walls.map<Barrier>(({ position: [x,y,z], args: [w,h,d] }) =>
+    [x - w/2, x + w/2, z - d/2, z + d/2, y + h/2]);
   // 固定护栏也要在提交车辆位姿前阻挡，持续加速时 Rapier 不会重复触发进入事件。
   if (level.theme === "coast") {
     for (const item of level.facilities ?? []) {
@@ -24,6 +24,16 @@ export function wallZones(level: GameLevel): Zone[] {
 function ramp(t: number) {
   const v = Math.max(0, Math.min(1, t));
   return v * v * (3 - 2*v);
+}
+
+// 速度以每个 60 Hz 步长的位移计。对原有的「先减重力，再移动」求和，
+// 让两个半步、一次整步和低帧率下的多步沿同一条抛物线运动。
+export function jumpStep(height: number, velocity: number, pressed: boolean, dt: number) {
+  const step = dt * 60;
+  const gravity = .3 * dt;
+  if (pressed) velocity += height <= .001 ? .15 : .15 * .8;
+  const next = height + step * (velocity - gravity / 2) - gravity / 2;
+  return next > 0 ? { height: next, velocity: velocity - gravity } : { height: 0, velocity: 0 };
 }
 
 // The whole lot is icy. The packed snow near the bays only helps a little;

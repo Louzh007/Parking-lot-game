@@ -155,6 +155,21 @@ test("each campaign level starts with its own valid model and paint", async () =
   ]);
 });
 
+test("campaign levels share one collision penalty and size each wallet by its collision budget", async () => {
+  const { GAME_LEVELS } = await load("src/config/gameLevels.ts");
+  assert.equal(GAME_LEVELS.length, 7);
+  const collisionBudgets = {
+    旧城区: 3, 樱花海岸: 3, 荒漠公路: 3, 地下车库: 2,
+    高空作业: 2, 弗雷尔卓德: 1, 远洋甲板: 2,
+  };
+  for (const level of GAME_LEVELS) {
+    assert.equal(level.penaltyPerHit, 1000, level.label);
+    assert.equal(level.wallet, collisionBudgets[level.label] * 1000, level.label);
+    // The HUD draws wallet / penalty as the collision allowance.
+    assert.equal(Math.ceil(level.wallet / level.penaltyPerHit), collisionBudgets[level.label], level.label);
+  }
+});
+
 test("seven campaign layouts have unique bays, marked goals and room for every vehicle", async () => {
   const { GAME_LEVELS, expandParkingLayoutToSpots, isScenicLot } = await load("src/config/gameLevels.ts");
   const { VEHICLES } = await load("src/config/vehicles.ts");
@@ -495,12 +510,13 @@ test("close cancels warm-up and prevents reopening until the next R or manual ta
   assert.equal(update(true, 2100).mode, "loading");
 });
 
-test("cockpit hit areas match the three cards, dock and close button", async () => {
+test("cockpit hit areas match the map and camera cards, dock and close button", async () => {
   const { actionAt } = await load("src/components/parking/cockpitState.ts");
   assert.equal(actionAt("home",500,180),"open");
   assert.equal(actionAt("home",500,367),"open");
   assert.equal(actionAt("home",317,190),"expand");
-  assert.equal(actionAt("home",95,185),"switchTrack");
+  // The album card stays decorative: gameplay cannot switch to the classic library.
+  assert.equal(actionAt("home",95,185),undefined);
   assert.equal(actionAt("home",95,368),"music");
   assert.equal(actionAt("home",30,34),undefined);
   for (const mode of ["live","hold","loading","map"]) {
@@ -565,6 +581,39 @@ test("cockpit steering stays centred, rate limited and consistent across frame r
     for (let i=0; i<hz; i++) previous = motion(0,dt);
     assert.equal(previous,0);
   }
+});
+
+test("mobile gear shifter and steering sync match cockpit wheel angle and R/D readout", async () => {
+  const { drivingReadout } = await load("src/components/parking/cockpitState.ts");
+  const { createSteeringWheel, STEERING_LOCK_DEG } = await load("src/components/steeringWheel.ts");
+  const { BufferGeometry, Float32BufferAttribute } = require("three");
+  const idle = { w: false, s: false };
+  // Selected R immediately engages reverse gear readout even at rest
+  assert.equal(drivingReadout(0, idle, 0.25, 0.3, "R").gear, "R");
+  assert.equal(drivingReadout(0, idle, 0.25, 0.3, "D").gear, "D");
+  assert.equal(drivingReadout(0, { w: true, s: true }, 0.25, 0.3, "R").gear, "R");
+  assert.equal(drivingReadout(0, idle, 0.25, 0.3, null).gear, "P");
+
+  // Cockpit steering wheel update returns exact applied radian angle matching ±STEERING_LOCK_DEG
+  const body = new Group();
+  body.name = "carbodyParent";
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute([
+    0,0,0, .01,0,0, 0,.02,0,
+    0,.01,.03, .01,0,.04, 0,-.30,0,
+  ], 3));
+  geometry.setIndex([0,1,2,3,4,5]);
+  const mesh = new Mesh(geometry, new MeshStandardMaterial());
+  mesh.material.name = "YU7_INT_SW";
+  mesh.position.set(0.545, 0.612, -0.4514);
+  body.add(mesh);
+  const wheel = createSteeringWheel(body, "xiaomi su7-action3");
+  const leftRad = wheel.update(0.52, 0.52, 1 / 60);
+  assert.ok(Math.abs((leftRad * 180) / Math.PI - STEERING_LOCK_DEG) < 1e-6);
+  let rightRad = leftRad;
+  for (let i = 0; i < 120; i++) rightRad = wheel.update(-0.52, 0.52, 1 / 60);
+  assert.ok(Math.abs((rightRad * 180) / Math.PI + STEERING_LOCK_DEG) < 1e-6);
+  wheel.dispose();
 });
 
 test("desert keeps the four parallel bays and alternates dust gusts with clear driving", async () => {
@@ -901,6 +950,69 @@ test("carrier dusk does not overwrite weather selected outside the level", async
   leave();
   assert.equal(state().period, "day");
   assert.equal(state().rain, true);
+});
+
+test("rain arrival forces rain locally and restores the previous weather", async () => {
+  const { enterSceneWeather, useDrivingEnvironment } = await load("src/config/drivingEnvironment.ts");
+  const state = useDrivingEnvironment.getState;
+  state().setPeriod("day");
+  state().setRain(false);
+  const leave = enterSceneWeather("day", true);
+  assert.equal(state().period, "day");
+  assert.equal(state().rain, true);
+  state().setRain(false);
+  leave();
+  assert.equal(state().period, "day");
+  assert.equal(state().rain, false);
+});
+
+test("only the old-town campaign level forces rain on arrival", async () => {
+  const { GAME_LEVELS } = await load("src/config/gameLevels.ts");
+  assert.deepEqual(GAME_LEVELS.map(level => level.arrivalRain === true), [true, false, false, false, false, false, false]);
+});
+
+test("ice lot jumps clear each obstacle independently and keep the outer edges closed", async () => {
+  const { GAME_LEVELS } = await load("src/config/gameLevels.ts");
+  const { gateLamps, snowRails, gateLampTop } = await load("src/config/northernLots.ts");
+  const { wallZones } = await load("src/config/drivingChallenges.ts");
+  const { hitsBarrier } = await load("src/config/parkingCollision.ts");
+  const { VEHICLES } = await load("src/config/vehicles.ts");
+  const level = GAME_LEVELS.find(l => l.theme === "iceland");
+  const barriers = [...snowRails, ...wallZones(level)];
+  assert.ok(Math.abs(gateLampTop - 2.704) < 1e-6);
+  for (const { footprint } of VEHICLES) {
+    const hit = (x, z, bottom, yaw = 0) =>
+      hitsBarrier(x, z, yaw, footprint, Infinity, barriers, undefined, bottom);
+    for (const { position: [x,,z] } of level.walls) {
+      assert.ok(hit(x, z, .65));
+      assert.ok(!hit(x, z, .651));
+    }
+    for (const [x,z] of gateLamps) {
+      // The lamp and the end of a wall share the same approach.
+      assert.ok(hit(x, z, 0));
+      assert.ok(hit(x, z, 1));
+      assert.ok(hit(x, z, gateLampTop, Math.PI / 3));
+      assert.ok(!hit(x, z, gateLampTop + .001, Math.PI / 3));
+      assert.ok(hit(x, z, gateLampTop - .01));
+    }
+    assert.ok(hit(11, 0, 8));
+  }
+});
+
+test("ice jumps match the original 60 Hz arc at 30, 60 and 120 Hz", async () => {
+  const { jumpStep } = await load("src/config/drivingChallenges.ts");
+  for (const fps of [30, 60, 120]) {
+    for (const twice of [false, true]) {
+      let state = { height: 0, velocity: 0 };
+      for (let i = 0; i < fps * 2; i++) {
+        state = jumpStep(state.height, state.velocity, i === 0 || (twice && i === fps / 5), 1 / fps);
+        if (i + 1 === fps / 2) {
+          assert.ok(Math.abs(state.height - (twice ? 4.335 : 2.175)) < 1e-6);
+        }
+      }
+      assert.deepEqual(state, { height: 0, velocity: 0 });
+    }
+  }
 });
 
 for (const [index, theme, targets, zones] of [

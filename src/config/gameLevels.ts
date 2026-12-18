@@ -2,6 +2,7 @@ import { bayWidth, bayX, parkingZ } from "./carrierLayout";
 import { innerHoistX, innerAisleHalfWidth } from "./roofLayout";
 import { northernPerimeter } from "./northernLots";
 import { COAST_CHALLENGE } from "./coastChallenge";
+import { CAMPAIGN_PENALTY_PER_HIT, campaignWallet } from "./gameEconomy";
 import { medianFences } from "./districtMedian";
 import type { BezierRoadConfig } from "./roads";
 
@@ -241,6 +242,8 @@ export interface GameLevel {
   bgm?: string;
   wallet: number; // 开局「罚款额度」有多少钱
   penaltyPerHit: number; // 撞一次扣多少钱
+  /** 进入本关后自动开启降雨；只在关内生效，离开后恢复玩家原设置 */
+  arrivalRain?: boolean;
   initialPos: [number, number, number]; // 玩家车出生位置
   initialRotY: number; // 玩家车出生朝向（弧度）
   /** 画车位线默认宽度；yipai / yige 里都可以单独覆盖 */
@@ -305,8 +308,9 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "这种不是闭着眼睛停吗",
     timeLimitSec: 60,
     bgm: "/BGM/TokyoDrift.mp3",
-    wallet: 5000,
-    penaltyPerHit: 1000,
+    wallet: campaignWallet(1),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
+    arrivalRain: true,
     districtLot: true,
     // 出生在中央绿化带对面的行车道上，正对空车位列，车头沿车道朝右。
     initialPos: [0.9, 0, -5.85],
@@ -341,8 +345,8 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "我的第一次出险就给了侧方停车",
     timeLimitSec: 60,
     bgm: "/BGM/huantaipingyang.mp3",
-    wallet: 3000,
-    penaltyPerHit: 1000,
+    wallet: campaignWallet(3),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
     initialPos: [0, 0, 8],
     initialRotY: 0,
     bonusStarPos: [9.6, 0.62, -9.8],
@@ -381,8 +385,8 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "这种车位倒进去会好一点吧",
     timeLimitSec: 90,
     bgm: "/BGM/lixiang.mp3",
-    wallet: 3000,
-    penaltyPerHit: 1000,
+    wallet: campaignWallet(4),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
     initialPos: [0, 0, 8],
     initialRotY: Math.PI,
     bonusStarPos: [0, 0.62, -6.5],
@@ -431,8 +435,8 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "这地方交警也不会来吧",
     timeLimitSec: 60,
     bgm: "/BGM/AE86.mp3",
-    wallet: 3000,
-    penaltyPerHit: 2000,
+    wallet: campaignWallet(5),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
     initialPos: [-9, 0, 0],
     initialRotY: 0,
     bonusStarPos: [5.7, 0.62, -3.25],
@@ -486,8 +490,8 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "下来推会不会好一点",
     timeLimitSec: 90,
     bgm: "/BGM/F1.mp3",
-    wallet: 3000,
-    penaltyPerHit: 3000,
+    wallet: campaignWallet(6),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
     initialPos: [0, 0, 8],
     initialRotY: 0,
     bonusStarPos: [9.6, 0.62, -2.7], // 右侧 E-5 空位
@@ -526,6 +530,9 @@ export const GAME_LEVELS: GameLevel[] = [
         scale: .92,
         rotation: [0, 0.3, 0],
       },
+      // 斜停车头最右端 x≈2.559，两只雪糕桶沿入口前后排列，底座左沿与车头净距约 0.93。
+      { kind: "xuegaotong", position: [3.614, 0, 2.84], colliderHalfExtents: [.125, .15, .125] },
+      { kind: "xuegaotong", position: [3.614, 0, 2.34], colliderHalfExtents: [.125, .15, .125] },
     ],
   },
   {
@@ -540,8 +547,8 @@ export const GAME_LEVELS: GameLevel[] = [
     loseSubText: "预警时把车开出黄线",
     timeLimitSec: 60,
     bgm: "/BGM/TokyoDrift.mp3",
-    wallet: 3000,
-    penaltyPerHit: 2000,
+    wallet: campaignWallet(7),
+    penaltyPerHit: CAMPAIGN_PENALTY_PER_HIT,
     initialPos: [6.1, 0, 18],
     initialRotY: Math.PI,
     bonusStarPos: [-4.1, 0.62, -6.75],

@@ -161,7 +161,7 @@ function App() {
   const [winStarSummary, setWinStarSummary] = useState<WinStarSummary | null>(null);
   const levelIds = useMemo(() => GAME_LEVELS.map((l) => l.id), []);
   const [gameResult, setGameResult] = useState<"win" | "lose" | null>(null);
-  const [fatalHit, setFatalHit] = useState<"flightImpact" | "flight" | "hoist" | null>(null);
+  const [fatalHit, setFatalHit] = useState<"flightImpact" | "flight" | "hoist" | "garageRace" | null>(null);
   // 只有战机撞击保留 600ms 接触画面，吊物碰撞立即显示结算。
   useEffect(() => {
     if (fatalHit !== "flightImpact") return;
@@ -184,8 +184,11 @@ function App() {
   const [targetSpotId, setTargetSpotId] = useState("");
   const [resetKey, setResetKey] = useState(0); // 用于强制重置组件
   const gameEndedRef = useRef(false);
+  // 第四关抢位失利后仍可驾驶，只在倒计时归零时结算。
+  const rivalClaimedRef = useRef(false);
 
   const currentLevelConfig = customLevelConfig ?? GAME_LEVELS[levelIndex];
+  const isCustomGame = customLevelConfig !== null;
   const preset = isGameMode ? currentLevelConfig.initialVehicle : undefined;
   const currentModel = preset ? levelModel ?? preset.modelId : showroomModel;
   const levelPaint = preset ? levelPaints[currentModel] : undefined;
@@ -200,7 +203,11 @@ function App() {
       return enterSceneWeather(theme === "carrier" ? "dusk" : "night");
     }
   }, [theme]);
-  const isCustomGame = customLevelConfig !== null;
+  // 某些关卡进入后自动降雨；离开或重试时按关卡重新应用，玩家仍可在环境面板里手动关闭。
+  useLayoutEffect(() => {
+    if (!isGameMode || !currentLevelConfig.arrivalRain) return;
+    return enterSceneWeather(useDrivingEnvironment.getState().period, true);
+  }, [isGameMode, currentLevelConfig, resetKey]);
   const sceneReady = readySession === resetKey;
   const playing = isGameMode && sceneReady && !transition && !isLoading && !gameResult;
   const showCockpitFeeds = playing && drivingCameraMode === "cockpit";
@@ -231,6 +238,7 @@ function App() {
       wheelSpeedRef.current = 0;
       runtimeVehicleState.wheelSpeed = 0;
       gameEndedRef.current = false;
+      rivalClaimedRef.current = false;
       setHealth(100);
       setResetKey((prev) => prev + 1); // 增加 key 触发重新挂载
     },
@@ -246,6 +254,7 @@ function App() {
           window.clearInterval(timer);
           if (!gameEndedRef.current) {
             gameEndedRef.current = true;
+            if (rivalClaimedRef.current) setFatalHit("garageRace");
             setGameResult("lose");
           }
           return 0;
@@ -320,8 +329,11 @@ function App() {
 
   const handleCollision = (damage: number, fatal = false) => {
     if (gameEndedRef.current || gameResult) return;
+    if (rivalClaimedRef.current && wallet <= 0) return;
 
-    setHealth((prev) => Math.max(0, prev - damage));
+    if (damage > 0) {
+      setHealth((prev) => Math.max(0, prev - damage));
+    }
 
     if (isGameMode) {
       recordContact();
@@ -334,13 +346,19 @@ function App() {
       const penalty = currentLevelConfig.penaltyPerHit;
       setWallet((w) => {
         const next = Math.max(0, w - penalty);
-        if (next <= 0 && !gameEndedRef.current) {
+        if (next <= 0 && !gameEndedRef.current && !rivalClaimedRef.current) {
           gameEndedRef.current = true;
           setGameResult("lose");
         }
         return next;
       });
     }
+  };
+
+  const handleScrape = () => handleCollision(0, false);
+
+  const handleRaceLost = () => {
+    if (!gameEndedRef.current) rivalClaimedRef.current = true;
   };
 
   const handleCollectBonusStar = useCallback(() => {
@@ -353,7 +371,7 @@ function App() {
     (parkedLevelIdx: number) => {
       // 关键修复：确保只有当前活跃关卡的成功回调才有效
       // 避免旧关卡组件在卸载前的最后一帧触发成功回调
-      if (parkedLevelIdx !== levelIndex || gameEndedRef.current || gameResult)
+      if (parkedLevelIdx !== levelIndex || gameEndedRef.current || rivalClaimedRef.current || gameResult)
         return;
 
       gameEndedRef.current = true;
@@ -551,7 +569,8 @@ function App() {
               mirrorViewports={mirrorViewports}
               onSceneReady={handleSceneReady}
               onCollision={handleCollision}
-              onScrape={recordContact}
+              onScrape={handleScrape}
+              onRaceLost={handleRaceLost}
               onSyncWheelSpeed={syncWheelSpeed}
               onExitGame={handleExitGame}
               onParked={handleParked}
@@ -595,10 +614,16 @@ function App() {
           <GameHUD
             wallet={wallet}
             collisionCount={collisionCount}
+            maxCollisions={
+              currentLevelConfig.penaltyPerHit > 0
+                ? Math.ceil(currentLevelConfig.wallet / currentLevelConfig.penaltyPerHit)
+                : undefined
+            }
             difficultyStars={currentLevelConfig.difficultyStars}
             winText={currentLevelConfig.winText}
             loseText={currentLevelConfig.loseText}
-            loseCause={fatalHit === "hoist" ? "与吊物相撞" : fatalHit === "flight" ? "与战机相撞" : undefined}
+            loseCause={fatalHit === "garageRace" ? "对方先进入通道" :
+              fatalHit === "hoist" ? "与吊物相撞" : fatalHit === "flight" ? "与战机相撞" : undefined}
             winSubText={currentLevelConfig.winSubText}
             loseSubText={currentLevelConfig.loseSubText}
             timeLimitSec={currentLevelConfig.timeLimitSec}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
-import { gateLamps } from "../../../config/northernLots";
+import { gateLamps, gateLampPoleHeight } from "../../../config/northernLots";
 import { outdoorLampsOn, useDrivingEnvironment } from "../../../config/drivingEnvironment";
 
 const amber=0xffd697, iron=0x414249, wood=0x7c5941, frost=0xe7f3ff;
@@ -80,7 +80,7 @@ function build(){
   }
   for(let i=-31;i<32;i+=2.56) add(0xc6b088,-15.6,.031,i,.053,.009,.88);
   for(const [x,z] of lamps){
-    const road=x<-15,h=road?3.87:2.12;
+    const road=x<-15,h=road?3.87:gateLampPoleHeight;
     add(iron,x,h*.5,z,.042,h,.042,pole);
     add(iron,x,.148,z,.115,.296,.115,pole);
     add(iron,x,.043,z,.278,.086,.278);

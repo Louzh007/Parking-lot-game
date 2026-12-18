@@ -82,8 +82,7 @@ export function createLotMap(level: GameLevel, targets: string, bonusStarCollect
   if (level.bonusStarPos && !bonusStarCollected) {
     text(c, "★", level.bonusStarPos[0], level.bonusStarPos[2], 1.45, "#ffd54a");
   }
-  const title = level.bgm?.split("/").pop()?.replace(/\.mp3$/i, "").replaceAll("%20", " ") || "TokyoDrift";
-  return { map, scale, title, originalTitle: scoreTitles[level.theme ?? "city"] };
+  return { map, scale, originalTitle: scoreTitles[level.theme ?? "city"] };
 }
 
 function drawRadar(c: Context, distances: number[], reverse: boolean, steering: number) {
@@ -112,7 +111,7 @@ interface Frame {
   gear: string; kmh: number; speed: number; steering: number;
   mode: ScreenMode; progress: number;
   radar: ParkingRadar; x: number; z: number; yaw: number;
-  hover?: ScreenAction; classic: boolean; music: number; muted: boolean;
+  hover?: ScreenAction; music: number; muted: boolean;
   period: Period; rain: boolean; time: string; targets: string;
 }
 
@@ -161,17 +160,15 @@ function drawHome(c: Context, lot: Lot, f: Frame) {
     bg.addColorStop(1,colors[key][1]);
     box(c,x,52,width,284,16,bg);
   }
-  const cover = createAlbumArt(f.classic);
+  const cover = createAlbumArt(false);
   c.save();
   c.beginPath();
   c.roundRect(25,68,140,140,12);
   c.clip();
   c.drawImage(cover,25,68,140,140);
   c.restore();
-  text(c,f.classic ? lot.title : lot.originalTitle,95,236,25,white,"center",153);
-  text(c,f.classic ? "经典曲库" : "原创配乐",95,267,19,"#c4cde6");
-  icon(c,"M45 300h23l-6 -6 M68 312H45l6 6",cyan);
-  text(c,"切换",111,307,20,cyan);
+  text(c,lot.originalTitle,95,236,25,white,"center",153);
+  text(c,"原创配乐",95,267,19,"#c4cde6");
 
   c.save();
   c.beginPath();

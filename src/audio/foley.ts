@@ -1,7 +1,9 @@
 import type { VehicleEvent } from "./events";
+import { createSfxEngine, DEFAULT_SFX_PRESETS } from "./sfxPresets";
 
 // Single-use voices terminate in the audio thread, independent of rendering stalls.
 export function createFoley(ctx: AudioContext, effects: AudioNode, vehicle: AudioNode) {
+  const sfx = createSfxEngine(ctx, effects);
   const texture = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const samples = texture.getChannelData(0);
   for (let i = 0; i < samples.length; ++i) samples[i] = Math.random() * 2 - 1;
@@ -75,14 +77,10 @@ export function createFoley(ctx: AudioContext, effects: AudioNode, vehicle: Audi
         chime(880, .095, .06, .47);
         break;
       case "win":
-        [293.66, 440, 554.37, 659.25, 880].forEach((hz,i) => chime(hz, i*.10, .135, 1.35, i*.11-.22));
-        tone(effects, 146.83, 146.83, .135, 1.6, .41, 0, .043);
+        sfx.playWin(DEFAULT_SFX_PRESETS.win);
         break;
       case "lose":
-        chime(369.99, 0, .11, .82);
-        chime(293.66, .15, .12, .95);
-        chime(220, .39, .15, 1.5);
-        tone(effects, 124, 110, .14, 1.27, .39);
+        sfx.playLose(DEFAULT_SFX_PRESETS.lose);
         break;
       case "timer":
         tone(effects, 988, 988, .06, .125);
@@ -163,19 +161,7 @@ export function createFoley(ctx: AudioContext, effects: AudioNode, vehicle: Audi
     }
     if (ctx.currentTime - lastContact < .19) return;
     lastContact = ctx.currentTime;
-    const strength = .21 + .79 * Math.min(1, e.speed / .26);
-    const pitch = .91 + Math.random()*.18;
-    const cone = e.surface === "xuegaotong";
-    const metal = ["fence", "gate-arm", "dianpingche", "lixiangbaimo"].includes(e.surface ?? "");
-    rustle(effects, 1700*pitch, .9, strength*.58, .17);
-    rustle(effects, 345*pitch, .82, strength*1.36, .49, .012);
-    tone(effects, (cone ? 290 : 115)*pitch, cone ? 163 : 46, strength*.39, .56);
-    if (metal) {
-      for (const hz of [344, 554, 895, 1565]) {
-        tone(effects, hz*pitch, hz*pitch*.986, .058*strength, .55+Math.random()*.5, .017);
-      }
-    }
-    rustle(effects, cone ? 650 : 2150, 1.2, strength*.25, .46, .08, .23);
+    sfx.playCollision(e.speed, e.surface, DEFAULT_SFX_PRESETS.collision);
   }
   return { event, indicator, gear, cue };
 }

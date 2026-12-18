@@ -2,10 +2,11 @@ type Gear = "P" | "R" | "D";
 
 // Shared by the HUD, the centre screen and the driver's instrument panel.
 export function drivingReadout(speed: number, keys: { w: boolean; s: boolean },
-  maxWheelSpeed = .79, maxDisplaySpeed = 120) {
+  maxWheelSpeed = .79, maxDisplaySpeed = 120, selectedGear?: "D" | "R" | null) {
   const abs = Math.abs(speed);
-  const gear: Gear = speed < -.006 || (abs <= .006 && keys.s && !keys.w) ? "R"
-    : speed > .006 || (abs <= .006 && keys.w && !keys.s) ? "D" : "P";
+  const gear: Gear = speed < -.006 ? "R"
+    : speed > .006 ? "D"
+    : selectedGear ?? (keys.s && !keys.w ? "R" : keys.w && !keys.s ? "D" : "P");
   const ratio = Math.min(1, abs / maxWheelSpeed);
   return { gear, ratio, kmh: abs < .006 ? 0 : Math.max(1, Math.round(ratio * maxDisplaySpeed)) };
 }
@@ -14,7 +15,7 @@ export const CAMERA_START_MS = 650;
 export const CAMERA_HOLD_MS = 8000;
 
 export type ScreenMode = "home" | "map" | "loading" | "live" | "hold";
-export type ScreenAction = "open" | "close" | "expand" | "music" | "switchTrack";
+export type ScreenAction = "open" | "close" | "expand" | "music";
 
 export const screen = { width: 600, height: 400 };
 export const cards = {
@@ -29,7 +30,7 @@ export function actionAt(mode: ScreenMode, x: number, y: number): ScreenAction |
   if (y < 50) return;
   if (x >= cards.open.x) return "open";
   if (x >= cards.expand.x && x < cards.open.x - 4) return "expand";
-  if (x <= cards.switchTrack.x + cards.switchTrack.width) return y < 340 ? "switchTrack" : "music";
+  if (x <= cards.switchTrack.x + cards.switchTrack.width) return y >= 340 ? "music" : undefined;
 }
 
 // Manual opening and selecting R share the same camera. Closing in R suppresses

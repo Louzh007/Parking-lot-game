@@ -87,12 +87,22 @@ export function createVehicleLights(scene: Object3D) {
 
   let turn = 0;
   let turnTime = 0;
-  function update(keys: KeyPressedState, speed: number, lowBeam: boolean, delta: number) {
+  function update(
+    keys: KeyPressedState,
+    speed: number,
+    lowBeam: boolean,
+    delta: number,
+    selectedGear?: "D" | "R" | null,
+    steerInput?: number | null,
+  ) {
     // Opposing the current direction brakes first. S only selects reverse
     // once the vehicle has stopped, just like the cockpit reverse camera.
     const braking = (keys.w && keys.s) || (speed > 0 && keys.s) || (speed < 0 && keys.w);
-    const reversing = speed < 0 || (speed === 0 && keys.s && !keys.w);
-    const steering = Number(keys.d) - Number(keys.a);
+    const reversing = speed < 0 || (speed === 0 && (selectedGear === "R" || (keys.s && !keys.w)));
+    const steering =
+      steerInput !== null && steerInput !== undefined
+        ? (steerInput < -0.28 ? 1 : steerInput > 0.28 ? -1 : 0)
+        : Number(keys.d) - Number(keys.a);
     turnTime = steering === turn ? turnTime + delta : 0;
     turn = steering;
     signals.set(

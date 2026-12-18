@@ -65,14 +65,14 @@ export function GameCamera({
   const wide = ice || indoor || carrier || roof || districtLot || theme === "desert" || theme === "coast";
   const orbitPosition = useRef(
     ice ? new Vector3(2.35, 5, 8.28)
-    : indoor ? new Vector3(-2.65, 4, 7.16)
+    : indoor ? new Vector3(0.48, 2.77, 4.92)
     : carrier ? new Vector3(1.19, 7, 7.91)
     : roof ? new Vector3(-6.11, 4, 5.17)
     : theme === "coast" ? new Vector3(4.95, 3.17, 7.66)
     : theme === "desert" ? new Vector3(2.2, 5.17, 8.28)
     : districtLot ? new Vector3(5.48, 5.50, 6.35) : new Vector3(3.2, 2.45, 5.25)
   );
-  const orbitTarget = useRef(new Vector3(0, ice ? 1.87 : indoor ? 1.29 : carrier ? 1.86 : roof ? 1.62 : wide ? 1.15 : 0, 0));
+  const orbitTarget = useRef(new Vector3(0, ice ? 1.87 : indoor ? 0.7 : carrier ? 1.86 : roof ? 1.62 : wide ? 1.15 : 0, 0));
   const previousMode = useRef<DrivingCameraMode | null>(null);
   const carPosition = useRef(new Vector3());
   const carRotation = useRef(new Quaternion());

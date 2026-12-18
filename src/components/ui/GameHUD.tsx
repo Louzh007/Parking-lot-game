@@ -23,6 +23,7 @@ function formatMmSs(totalSec: number) {
 interface GameHUDProps {
   wallet: number;
   collisionCount: number;
+  maxCollisions?: number;
   difficultyStars: 1 | 2 | 3 | 4;
   winText: string;
   loseText: string;
@@ -779,15 +780,18 @@ function LevelPickerRow({
         const record = levelProgress?.[levelId];
         const passed = Boolean(record?.passed);
         const stars = countLevelStars(record);
+        const isPerfect = passed && stars >= 3;
         return (
           <button
             key={idx}
             type="button"
             disabled={!unlocked}
-            aria-label={`关卡-${idx + 1}${passed ? `，已通关，${stars}颗星` : unlocked ? "，未通关" : "，未解锁"}`}
+            aria-label={`关卡-${idx + 1}${isPerfect ? "，完美通关，3颗星" : passed ? `，已通关，${stars}颗星` : unlocked ? "，未通关" : "，未解锁"}`}
             className={`game-result-level-chip ${
               isCurrent ? "game-result-level-chip--current" : ""
-            } ${passed ? "game-result-level-chip--passed" : ""}`}
+            } ${passed ? "game-result-level-chip--passed" : ""} ${
+              isPerfect ? "game-result-level-chip--perfect" : ""
+            }`}
             onClick={() => {
               if (!unlocked) return;
               onPickLevel(idx);
@@ -795,7 +799,11 @@ function LevelPickerRow({
           >
             <span className="game-result-level-head">
               <span className="game-result-level-name">关卡-{idx + 1}</span>
-              {passed ? (
+              {isPerfect ? (
+                <span className="game-result-level-perfect" aria-hidden="true">
+                  完美
+                </span>
+              ) : passed ? (
                 <span className="game-result-level-check" aria-hidden="true">
                   <svg viewBox="0 0 14 14" fill="none">
                     <path
@@ -897,6 +905,73 @@ function ResultStatCard({
   );
 }
 
+/** 钱包余额数字：扣款时平滑滚动递减 + 红闪脉冲 + 飘字 -¥N，重置/切换关卡时直接归位 */
+function AnimatedWallet({ wallet }: { wallet: number }) {
+  const [displayWallet, setDisplayWallet] = React.useState(wallet);
+  const [deducting, setDeducting] = React.useState(false);
+  const [floatBadge, setFloatBadge] = React.useState<{ id: number; amount: number } | null>(null);
+  const prevWalletRef = React.useRef(wallet);
+  const displayRef = React.useRef(wallet);
+  const badgeIdRef = React.useRef(0);
+
+  React.useEffect(() => {
+    const prev = prevWalletRef.current;
+    prevWalletRef.current = wallet;
+
+    if (wallet >= prev) {
+      displayRef.current = wallet;
+      setDisplayWallet(wallet);
+      setDeducting(false);
+      setFloatBadge(null);
+      return;
+    }
+
+    const from = displayRef.current;
+    const to = wallet;
+    const loss = prev - wallet;
+    const duration = 440;
+    const startTime = performance.now();
+    let rafId = 0;
+
+    badgeIdRef.current += 1;
+    setDeducting(true);
+    setFloatBadge({ id: badgeIdRef.current, amount: loss });
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      // easeOutCubic：起手快速跌落，末尾利落定格到目标余额
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const nextVal = Math.round(from + (to - from) * eased);
+      displayRef.current = nextVal;
+      setDisplayWallet(nextVal);
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    const flashTimer = window.setTimeout(() => setDeducting(false), 520);
+    const badgeTimer = window.setTimeout(() => setFloatBadge(null), 820);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(flashTimer);
+      window.clearTimeout(badgeTimer);
+    };
+  }, [wallet]);
+
+  return (
+    <span className={`game-hud-wallet-wrap${deducting ? " is-deducting" : ""}`}>
+      <strong className="game-hud-wallet-value">¥ {displayWallet}</strong>
+      {floatBadge && (
+        <span key={floatBadge.id} className="game-hud-wallet-delta" aria-hidden="true">
+          -¥{floatBadge.amount}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function GameCountdown({
   currentLevel,
   remainingTimeProp,
@@ -933,6 +1008,7 @@ function GameCountdown({
 export const GameHUD: React.FC<GameHUDProps> = ({
   wallet,
   collisionCount,
+  maxCollisions,
   difficultyStars,
   winText,
   loseText,
@@ -980,11 +1056,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
             <div className="game-hud-stat">
               <span className="game-hud-stat-label"><img src={`${BASE_IMG}hud-wallet.svg`} alt="" />钱包</span>
-              <strong>¥ {wallet}</strong>
+              <AnimatedWallet wallet={wallet} />
             </div>
             <div className="game-hud-stat">
               <span className="game-hud-stat-label"><img src={`${BASE_IMG}hud-collision.svg`} alt="" />碰撞</span>
-              <strong className={collisionCount > 0 ? "game-hud-collision-warning" : undefined}>{collisionCount}</strong>
+              <strong
+                key={collisionCount}
+                className={collisionCount > 0 ? "game-hud-collision-warning" : undefined}
+              >
+                {maxCollisions != null ? `${collisionCount}/${maxCollisions}` : collisionCount}
+              </strong>
             </div>
             {hasBonusStar && (
               <div className="game-hud-stat">

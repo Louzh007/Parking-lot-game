@@ -1,9 +1,15 @@
-import { useEffect, useRef, type PointerEvent } from "react";
-import { useInputStore, type KeyPressedState } from "../state";
+import { useCallback, useEffect, useRef, type PointerEvent } from "react";
+import {
+  runtimeVehicleState,
+  useInputStore,
+  type KeyPressedState,
+  type TouchGear,
+} from "../state";
+import { TouchDriveControls } from "./TouchDriveControls";
 
 type Key = keyof KeyPressedState;
-type Action = Key | "brake";
-const labels = { a: "左转", d: "右转", w: "前进", s: "倒车", space: "跳跃", brake: "刹车" };
+type Action = Key | "brake" | "gas";
+const labels = { a: "左转", d: "右转", w: "前进", s: "倒车", space: "跳跃", brake: "刹车", gas: "油门" };
 
 interface ControlProps {
   compact: boolean;
@@ -12,21 +18,43 @@ interface ControlProps {
 }
 
 // Keyboard and fingers can hold the same input. Release only the source that ended.
-function useDrivingInput(enableSpaceJump: boolean) {
+function useDrivingInput(enableSpaceJump: boolean, compact: boolean) {
   const held = useRef(new Map<number | string, Action>());
 
-  function change(source: number | string, action?: Action) {
-    if (action) held.current.set(source, action);
-    else if (!held.current.delete(source)) return;
-
+  const syncKeys = useCallback((overrideGear?: TouchGear) => {
+    const activeGear = overrideGear ?? useInputStore.getState().gear ?? "D";
     const next = { w: false, a: false, s: false, d: false, space: false };
     for (const input of held.current.values()) {
       // The existing driving model brakes when both pedals are pressed.
       if (input === "brake") next.w = next.s = true;
-      else next[input] = true;
+      else if (input === "gas") {
+        if (activeGear === "R") next.s = true;
+        else next.w = true;
+      } else next[input] = true;
     }
     useInputStore.setState({ keys: next });
-  }
+  }, []);
+
+  const change = useCallback((source: number | string, action?: Action) => {
+    if (action) held.current.set(source, action);
+    else if (!held.current.delete(source)) return;
+    syncKeys();
+  }, [syncKeys]);
+
+  // 移动端激活 D/R 挂档状态，切回桌面端时恢复 null
+  useEffect(() => {
+    if (compact) {
+      if (useInputStore.getState().gear === null) {
+        useInputStore.getState().setGear("D");
+      }
+      return () => {
+        runtimeVehicleState.steerInput = null;
+        useInputStore.getState().setGear(null);
+      };
+    }
+    runtimeVehicleState.steerInput = null;
+    useInputStore.getState().setGear(null);
+  }, [compact]);
 
   useEffect(() => {
     const inputs = held.current;
@@ -61,10 +89,15 @@ function useDrivingInput(enableSpaceJump: boolean) {
       orientation.removeEventListener("change", reset);
       reset();
     };
-  }, [enableSpaceJump]);
+  }, [enableSpaceJump, change]);
+
+  const handleGearChange = useCallback((nextGear: TouchGear) => {
+    useInputStore.getState().setGear(nextGear);
+    syncKeys(nextGear);
+  }, [syncKeys]);
 
   const release = (event: PointerEvent) => change(event.pointerId);
-  return (action: Action) => ({
+  const bind = (action: Action) => ({
     "aria-label": labels[action],
     onPointerDown(event: PointerEvent<HTMLButtonElement>) {
       if (event.button !== 0) return;
@@ -77,30 +110,27 @@ function useDrivingInput(enableSpaceJump: boolean) {
     onLostPointerCapture: release,
     onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
   });
+
+  return { bind, change, handleGearChange };
 }
 
 export default function ControlButtons({ compact, game, enableSpaceJump }: ControlProps) {
-  const bind = useDrivingInput(enableSpaceJump);
+  const { bind, change, handleGearChange } = useDrivingInput(enableSpaceJump, compact);
   const keys = useInputStore(state => state.keys);
+  const gear = useInputStore(state => state.gear) ?? "D";
 
   if (compact) {
-    const brake = keys.w && keys.s;
-    const touchKey = (action: Action) => (
-      <button type="button" {...bind(action)} data-action={action}
-        aria-pressed={action === "brake" ? brake : keys[action] && !(brake && (action === "w" || action === "s"))}>
-        {action !== "space" && action !== "brake" && (
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 15.5 12 8l7 7.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        )}
-        {action !== "a" && action !== "d" && labels[action]}
-      </button>
-    );
+    const brakePressed = keys.w && keys.s;
+    const gasPressed = !brakePressed && (gear === "R" ? keys.s : keys.w);
     return (
-      <div className="touch-drive" role="group" aria-label="驾驶操作">
-        <div>{enableSpaceJump && touchKey("space")}{touchKey("a")}{touchKey("d")}</div>
-        <div>{game && touchKey("brake")}{touchKey("s")}{touchKey("w")}</div>
-      </div>
+      <TouchDriveControls
+        enableSpaceJump={enableSpaceJump}
+        onPedalChange={change}
+        gasPressed={gasPressed}
+        brakePressed={brakePressed}
+        spacePressed={keys.space}
+        onGearChange={handleGearChange}
+      />
     );
   }
 

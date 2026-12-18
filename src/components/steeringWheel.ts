@@ -21,6 +21,7 @@ const columns: Record<string, { center: Vector3; axis: Vector3 }> = {
 // A compact visual range keeps keyboard steering readable without a driver
 // performing hand-over-hand turns. The actual road-wheel angle is untouched.
 const LOCK_ANGLE = Math.PI * 2 / 3;
+export const STEERING_LOCK_DEG = 120;
 const MAX_RATE = Math.PI * 1.8;
 const RESPONSE = 22;
 
@@ -148,7 +149,9 @@ export function createSteeringWheel(scene: Object3D, vehicleId: string) {
   const motion = createWheelMotion();
   return {
     update(frontAngle: number, maxAngle: number, delta: number) {
-      pivot.quaternion.setFromAxisAngle(column.axis, motion(frontAngle / maxAngle, delta));
+      const angle = motion(frontAngle / maxAngle, delta);
+      pivot.quaternion.setFromAxisAngle(column.axis, angle);
+      return angle;
     },
     dispose() {
       pivot.removeFromParent();

@@ -49,3 +49,13 @@ test("starless custom maps show exactly two goals without campaign highlights", 
   assert.match(html, /完美入库/);
   assert.doesNotMatch(html, /收集吉星|人车合一|累计成就|NEW/);
 });
+
+test("in-game HUD shows collision count against the level collision limit", () => {
+  const html = renderToStaticMarkup(createElement(GameHUD, {
+    gameResult: null, collisionCount: 1, maxCollisions: 3, wallet: 2000, difficultyStars: 2,
+    winText: "", winSubText: "", loseText: "", loseSubText: "", remainingTime: 45, timeLimitSec: 60,
+    currentLevel: 3, totalLevels: 7, currentLevelIndex: 2, maxUnlockedLevelIndex: 2,
+    onRetry: () => {}, onNextLevel: () => {}, onExit: () => {}, onSelectLevel: () => {}, isLastLevel: false,
+  }));
+  assert.match(html, /碰撞<\/span><strong class="game-hud-collision-warning">1\/3<\/strong>/);
+});
